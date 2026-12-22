@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "crx-hexapod"
+version = "0.1.0"
+description = "MuJoCo / Gymnasium env: six Fanuc CRX-5iA arms as inverted legs under a free platform"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Steven H" }]
+dependencies = [
+  "mujoco>=3.1.3",
+  "gymnasium>=0.29",
+  "numpy>=1.24",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+
+[project.scripts]
+crx-hexapod-smoke = "crx_hexapod.smoke_test:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["crx_hexapod*"]
+
+[tool.setuptools.package-data]
+crx_hexapod = [
+  "assets/*.xml",
+  "assets/*.md",
+  "assets/FANUC_CRX5IA_LICENSE",
+  "assets/meshes/*",
+]

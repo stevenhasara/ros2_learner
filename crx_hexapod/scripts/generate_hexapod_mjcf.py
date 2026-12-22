@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Generate hexapod.xml: free platform + 6 inverted CRX-5iA legs + feet + floor.
+
+Source kinematics/meshes: Google DeepMind MuJoCo Menagerie fanuc_crx5ia
+(Apache-2.0), derived from FANUC-CORPORATION/fanuc_description.
+"""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+
+# Platform (full extents). Sized for a chair (~0.95 x 0.65 m).
+PLATFORM_LENGTH = 0.95  # m, long axis (X)
+PLATFORM_WIDTH = 0.65  # m, short axis (Y)
+PLATFORM_THICKNESS = 0.04  # m
+
+# Mount inset from outer edges so bases clear the rim.
+MOUNT_INSET = 0.08  # m
+
+# Foot geometry (spec).
+FOOT_POST_LENGTH = 0.0508  # 2 in, flange → hemisphere center
+FOOT_RADIUS = 0.0762  # 3 in (6 in diameter half-sphere)
+FOOT_POST_RADIUS = 0.015  # visual/collision post radius
+
+# Standing reset height (platform center above floor).
+# CRX-5iA zero pose with inverted mounts places foot centers ~0.615 m below
+# the platform center; 0.70 m puts feet just above the floor to settle on contact.
+STAND_HEIGHT = 0.70  # m
+
+LEG_NAMES = ("fl", "fr", "bl", "br", "ml", "mr")
+
+
+def _quat_mul(q1: tuple[float, ...], q2: tuple[float, ...]) -> tuple[float, ...]:
+    w1, x1, y1, z1 = q1
+    w2, x2, y2, z2 = q2
+    return (
+        w1 * w2 - x1 * x2 - y1 * y2 - z1 * z2,
+        w1 * x2 + x1 * w2 + y1 * z2 - z1 * y2,
+        w1 * y2 - x1 * z2 + y1 * w2 + z1 * x2,
+        w1 * z2 + x1 * y2 - y1 * x2 + z1 * w2,
+    )
+
+
+def mount_quat(x: float, y: float) -> str:
+    """Invert arm (180° about X) then yaw so CRX home reach points radially out."""
+    yaw = math.atan2(y, x)
+    rx = (math.cos(math.pi / 2), math.sin(math.pi / 2), 0.0, 0.0)  # 180° about X
+    rz = (math.cos(yaw / 2), 0.0, 0.0, math.sin(yaw / 2))
+    w, qx, qy, qz = _quat_mul(rz, rx)
+    return f"{w:.8f} {qx:.8f} {qy:.8f} {qz:.8f}"
+
+# Mesh assets (shared; names match menagerie files without extension for MuJoCo).
+VISUAL_MESHES = [
+    "base_0",
+    "base_1",
+    "base_2",
+    "base_3",
+    "base_4",
+    "j1_0",
+    "j1_1",
+    "j2",
+    "j3_0",
+    "j3_1",
+    "j4_0",
+    "j4_1",
+    "j4_2",
+    "j5_0",
+    "j5_1",
+    "j6_0",
+    "j6_1",
+]
+COLLISION_MESHES = [
+    "base_collision",
+    "j1_collision",
+    "j2_collision",
+    "j3_collision",
+    "j4_collision",
+    "j5_collision",
+    "j6_collision",
+]
+
+
+def mount_xy() -> dict[str, tuple[float, float]]:
+    lx = 0.5 * PLATFORM_LENGTH - MOUNT_INSET
+    ly = 0.5 * PLATFORM_WIDTH - MOUNT_INSET
+    return {
+        "fl": (lx, ly),
+        "fr": (lx, -ly),
+        "bl": (-lx, ly),
+        "br": (-lx, -ly),
+        "ml": (0.0, ly),
+        "mr": (0.0, -ly),
+    }
+
+
+def arm_tree(prefix: str) -> str:
+    """One CRX-5iA kinematic tree with unique names. No gravcomp (legs carry load)."""
+    p = prefix
+    return f"""
+        <body name="{p}base_link" childclass="crx5ia">
+          <inertial pos="-0.02329 -0.00113 0.04668" quat="0.0449243 0.766245 0.0103763 0.640893" mass="2.695"
+            diaginertia="0.0100092 0.00872988 0.00387875"/>
+          <geom class="visual" mesh="base_0" material="white"/>
+          <geom class="visual" mesh="base_1" material="charcoal"/>
+          <geom class="visual" mesh="base_2" material="black"/>
+          <geom class="visual" mesh="base_3" material="dark_gray"/>
+          <geom class="visual" mesh="base_4" material="light_gray"/>
+          <geom class="collision" mesh="base_collision"/>
+          <body name="{p}J1_link" pos="0 0 0.185">
+            <inertial pos="-0.00223 -0.04084 -0.03" quat="0.457393 0.889238 -0.00217275 -0.00652995" mass="5.173"
+              diaginertia="0.027101 0.0236098 0.0117026"/>
+            <joint name="{p}J1" range="-3.4906585 3.4906585"/>
+            <geom class="visual" pos="0 0 -0.185" mesh="j1_0" material="white"/>
+            <geom class="visual" pos="0 0 -0.185" mesh="j1_1" material="green"/>
+            <geom class="collision" pos="0 0 -0.185" quat="0.70710678 0 0 -0.70710678" mesh="j1_collision"/>
+            <body name="{p}J2_link">
+              <inertial pos="0.00013 -0.14378 0.18566" quat="0.999163 0.0407935 -0.000442901 -0.00311892" mass="5.014"
+                diaginertia="0.183168 0.179784 0.0122821"/>
+              <joint name="{p}J2" axis="0 1 0" range="-3.1398473 3.1398473"/>
+              <geom class="visual" pos="0 0 -0.185" mesh="j2" material="white"/>
+              <geom class="collision" pos="0 0 -0.185" quat="0.70710678 0 0 -0.70710678" mesh="j2_collision"/>
+              <body name="{p}J3_link" pos="0 0 0.41">
+                <inertial pos="0.0303 -0.01286 -0.0002" quat="0.540227 0.625239 0.332213 0.454824" mass="3.133"
+                  diaginertia="0.00911124 0.00908195 0.00522878"/>
+                <joint name="{p}J3" axis="0 -1 0" range="-1.1868239 4.3284165"/>
+                <geom class="visual" pos="0 0 -0.595" mesh="j3_0" material="white"/>
+                <geom class="visual" pos="0 0 -0.595" mesh="j3_1" material="green"/>
+                <geom class="collision" pos="0 0 -0.595" quat="0.70710678 0 0 -0.70710678" mesh="j3_collision"/>
+                <body name="{p}J4_link">
+                  <inertial pos="0.28287 0.00109 0.00019" quat="-0.122803 0.6999 -0.100028 0.696459" mass="3.508"
+                    diaginertia="0.0537928 0.0537804 0.00322269"/>
+                  <joint name="{p}J4" class="wrist" axis="-1 0 0" range="-3.3161256 3.3161256"/>
+                  <geom class="visual" pos="0 0 -0.595" mesh="j4_0" material="white"/>
+                  <geom class="visual" pos="0 0 -0.595" mesh="j4_1" material="black"/>
+                  <geom class="visual" pos="0 0 -0.595" mesh="j4_2" material="red"/>
+                  <geom class="collision" pos="0 0 -0.595" quat="0.70710678 0 0 -0.70710678" mesh="j4_collision"/>
+                  <body name="{p}J5_link" pos="0.43 0 0">
+                    <inertial pos="0.01442 -0.09491 0.00164" quat="0.602561 0.44724 -0.578307 0.32009" mass="2.434"
+                      diaginertia="0.00732803 0.00673403 0.00332064"/>
+                    <joint name="{p}J5" class="wrist" axis="0 -1 0" range="-3.1398473 3.1398473"/>
+                    <geom class="visual" pos="-0.43 0 -0.595" mesh="j5_0" material="white"/>
+                    <geom class="visual" pos="-0.43 0 -0.595" mesh="j5_1" material="green"/>
+                    <geom class="collision" pos="-0.43 0 -0.595" quat="0.70710678 0 0 -0.70710678" mesh="j5_collision"/>
+                    <body name="{p}J6_link" pos="0 -0.13 0">
+                      <inertial pos="0.10028 0.00052 2e-05" quat="0.703951 0.707615 0.04425 0.0421385" mass="1.272"
+                        diaginertia="0.0014412 0.00139978 0.00135335"/>
+                      <joint name="{p}J6" class="wrist" axis="-1 0 0" range="-3.9269908 3.9269908"/>
+                      <geom class="visual" pos="-0.43 0.13 -0.595" mesh="j6_0" material="gray"/>
+                      <geom class="visual" pos="-0.43 0.13 -0.595" mesh="j6_1" material="black"/>
+                      <geom class="collision" mesh="j6_collision"/>
+                      <site name="{p}flange" pos="0.145 0 0" quat="0.70710678 0 0.70710678 0"/>
+                      <!-- Foot: 2 in post along flange +X to hemisphere center; sphere used for floor contact. -->
+                      <body name="{p}foot" pos="0.145 0 0">
+                        <geom name="{p}foot_post" class="foot_post"
+                          fromto="0 0 0 {FOOT_POST_LENGTH} 0 0" size="{FOOT_POST_RADIUS}"/>
+                        <geom name="{p}foot_sphere" class="foot_sphere"
+                          pos="{FOOT_POST_LENGTH} 0 0" size="{FOOT_RADIUS}"/>
+                        <site name="{p}foot_site" pos="{FOOT_POST_LENGTH} 0 0" size="{FOOT_RADIUS * 1.05:.4f}"/>
+                      </body>
+                    </body>
+                  </body>
+                </body>
+              </body>
+            </body>
+          </body>
+        </body>"""
+
+
+def actuators(prefix: str) -> str:
+    p = prefix
+    return f"""
+    <position class="crx5ia" name="{p}J1" joint="{p}J1"/>
+    <position class="crx5ia" name="{p}J2" joint="{p}J2"/>
+    <position class="crx5ia" name="{p}J3" joint="{p}J3"/>
+    <position class="wrist" name="{p}J4" joint="{p}J4"/>
+    <position class="wrist" name="{p}J5" joint="{p}J5"/>
+    <position class="wrist" name="{p}J6" joint="{p}J6"/>"""
+
+
+def excludes(prefix: str) -> str:
+    p = prefix
+    return f"""
+    <exclude body1="{p}base_link" body2="{p}J1_link"/>
+    <exclude body1="{p}base_link" body2="{p}J2_link"/>
+    <exclude body1="{p}J2_link" body2="{p}J4_link"/>"""
+
+
+def build_xml() -> str:
+    mounts = mount_xy()
+    hx = 0.5 * PLATFORM_LENGTH
+    hy = 0.5 * PLATFORM_WIDTH
+    hz = 0.5 * PLATFORM_THICKNESS
+    m_plat = 25.0
+    ixx = (1.0 / 12.0) * m_plat * (PLATFORM_WIDTH**2 + PLATFORM_THICKNESS**2)
+    iyy = (1.0 / 12.0) * m_plat * (PLATFORM_LENGTH**2 + PLATFORM_THICKNESS**2)
+    izz = (1.0 / 12.0) * m_plat * (PLATFORM_LENGTH**2 + PLATFORM_WIDTH**2)
+
+    mesh_assets = "\n".join(f'    <mesh file="{name}.obj"/>' for name in VISUAL_MESHES)
+    coll_assets = "\n".join(
+        f'    <mesh class="collision" file="{name}.stl"/>' for name in COLLISION_MESHES
+    )
+
+    legs_xml = []
+    for name in LEG_NAMES:
+        x, y = mounts[name]
+        quat = mount_quat(x, y)
+        # Mount on underside: local z = -hz (bottom face of plate).
+        legs_xml.append(
+            f"""
+      <body name="leg_{name}_mount" pos="{x} {y} {-hz}" quat="{quat}">
+        {arm_tree(f"{name}_")}
+      </body>"""
+        )
+
+    # Stand keyframe: freejoint (7) + 6*6 joints at CRX zero (home) pose.
+    # Freejoint qpos: x y z qw qx qy qz
+    joint_pose = "0 0 0 0 0 0"
+    qpos_joints = " ".join(joint_pose for _ in LEG_NAMES)
+    ctrl = qpos_joints
+    qpos = f"0 0 {STAND_HEIGHT} 1 0 0 0 {qpos_joints}"
+
+    sensors = "\n".join(
+        f'    <touch name="{n}_foot_touch" site="{n}_foot_site"/>' for n in LEG_NAMES
+    )
+
+    return f"""<!--
+  CRX hexapod platform — generated by scripts/generate_hexapod_mjcf.py
+  Do not hand-edit; regenerate instead.
+
+  Platform: {PLATFORM_LENGTH} m x {PLATFORM_WIDTH} m x {PLATFORM_THICKNESS} m
+  Foot: post {FOOT_POST_LENGTH} m, sphere radius {FOOT_RADIUS} m (half-sphere intent)
+  Arm source: MuJoCo Menagerie fanuc_crx5ia (Apache-2.0) / FANUC fanuc_description
+-->
+<mujoco model="crx_hexapod">
+  <compiler angle="radian" meshdir="meshes" autolimits="true"/>
+
+  <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
+
+  <default>
+    <default class="crx5ia">
+      <material specular="0.5" shininess="0.25"/>
+      <joint axis="0 0 1" armature="0.1" damping="2.0" frictionloss="0.1"/>
+      <position inheritrange="1" kp="400" kv="40" forcerange="-160 160"/>
+      <default class="wrist">
+        <joint armature="0.02" damping="2.0" frictionloss="0.02"/>
+        <position kp="200" kv="8" forcerange="-40 40"/>
+      </default>
+      <default class="visual">
+        <geom type="mesh" contype="0" conaffinity="0" group="2"/>
+      </default>
+      <default class="collision">
+        <geom type="mesh" group="3"/>
+        <mesh scale="0.001 0.001 0.001"/>
+      </default>
+      <site size="0.001" rgba="0.5 0.5 0.5 0.3" group="4"/>
+    </default>
+    <default class="foot_post">
+      <geom type="cylinder" rgba="0.25 0.25 0.25 1" friction="1 0.5 0.1" mass="0.05"/>
+    </default>
+    <default class="foot_sphere">
+      <geom type="sphere" rgba="0.15 0.15 0.15 1" friction="1.2 0.5 0.1" mass="0.2"
+        solref="0.02 1" solimp="0.9 0.95 0.001"/>
+    </default>
+    <default class="platform_geom">
+      <geom type="box" rgba="0.45 0.48 0.52 1" friction="0.8 0.4 0.1"/>
+    </default>
+  </default>
+
+  <statistic center="0 0 0.4" extent="1.2"/>
+
+  <visual>
+    <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
+    <rgba haze="0.15 0.25 0.35 1"/>
+    <global azimuth="140" elevation="-25"/>
+  </visual>
+
+  <asset>
+    <texture type="skybox" builtin="gradient" rgb1="0.3 0.5 0.7" rgb2="0 0 0" width="512" height="3072"/>
+    <texture type="2d" name="groundplane" builtin="checker" mark="edge" rgb1="0.2 0.3 0.4" rgb2="0.1 0.2 0.3"
+      markrgb="0.8 0.8 0.8" width="300" height="300"/>
+    <material name="groundplane" texture="groundplane" texuniform="true" texrepeat="5 5" reflectance="0.2"/>
+
+    <material class="crx5ia" name="white" rgba="1 1 1 1"/>
+    <material class="crx5ia" name="green" rgba="0.122 0.749 0.122 1"/>
+    <material class="crx5ia" name="light_gray" rgba="0.8 0.8 0.8 1"/>
+    <material class="crx5ia" name="gray" rgba="0.698 0.698 0.698 1"/>
+    <material class="crx5ia" name="dark_gray" rgba="0.502 0.502 0.502 1"/>
+    <material class="crx5ia" name="charcoal" rgba="0.278 0.278 0.278 1"/>
+    <material class="crx5ia" name="black" rgba="0.102 0.102 0.102 1"/>
+    <material class="crx5ia" name="red" rgba="1 0 0 1"/>
+
+{mesh_assets}
+{coll_assets}
+  </asset>
+
+  <worldbody>
+    <light pos="0 0 3"/>
+    <light pos="1 1 2.5" dir="-0.3 -0.3 -1" directional="true"/>
+    <geom name="floor" type="plane" size="0 0 0.05" material="groundplane" friction="1.2 0.5 0.1"/>
+
+    <body name="platform" pos="0 0 {STAND_HEIGHT}">
+      <freejoint name="platform_free"/>
+      <inertial pos="0 0 0" mass="{m_plat}"
+        diaginertia="{ixx:.6f} {iyy:.6f} {izz:.6f}"/>
+      <geom name="platform_plate" class="platform_geom" size="{hx} {hy} {hz}" mass="{m_plat}"/>
+      <site name="platform_com" pos="0 0 0" size="0.02"/>
+{"".join(legs_xml)}
+    </body>
+  </worldbody>
+
+  <contact>
+{"".join(excludes(f"{n}_") for n in LEG_NAMES)}
+  </contact>
+
+  <actuator>
+{"".join(actuators(f"{n}_") for n in LEG_NAMES)}
+  </actuator>
+
+  <sensor>
+{sensors}
+  </sensor>
+
+  <keyframe>
+    <key name="stand" qpos="{qpos}" ctrl="{ctrl}"/>
+  </keyframe>
+</mujoco>
+"""
+
+
+def main() -> None:
+    out = Path(__file__).resolve().parents[1] / "crx_hexapod" / "assets" / "hexapod.xml"
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(build_xml())
+    print(f"Wrote {out}")
+
+
+if __name__ == "__main__":
+    main()
