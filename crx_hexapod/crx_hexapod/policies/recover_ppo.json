@@ -1,0 +1,7 @@
+{
+  "task": "recover",
+  "steps": 100000,
+  "cmd_vx": 0.3,
+  "recover_tilt_deg": 14.0,
+  "n_envs": 4
+}

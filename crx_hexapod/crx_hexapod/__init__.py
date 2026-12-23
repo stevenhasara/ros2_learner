@@ -5,6 +5,13 @@ from crx_hexapod.env import CrxHexapodEnv
 __all__ = ["CrxHexapodEnv"]
 
 try:
+    from crx_hexapod.skill_env import CrxHexapodSkillEnv
+
+    __all__.append("CrxHexapodSkillEnv")
+except Exception:
+    pass
+
+try:
     from gymnasium.envs.registration import register
 
     register(

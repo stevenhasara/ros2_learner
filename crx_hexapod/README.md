@@ -36,6 +36,18 @@ obs, info = env.reset()
 
 Arm MJCF / meshes from [MuJoCo Menagerie `fanuc_crx5ia`](https://github.com/google-deepmind/mujoco_menagerie/tree/main/fanuc_crx5ia) (Apache-2.0), derived from [FANUC `fanuc_description`](https://github.com/FANUC-CORPORATION/fanuc_description). See `crx_hexapod/assets/FANUC_CRX5IA_LICENSE`.
 
+## Skills
+
+```bash
+pip install -e ".[rl]"
+python -m crx_hexapod.play --task crouch --prior
+python -m crx_hexapod.play --task standup --prior
+python -m crx_hexapod.play --task walk --cmd-vx 0.28
+python -m crx_hexapod.train --task walk --steps 200000
+```
+
+Crouch and stand-up currently succeed with the reference controller (`--prior`). Walk uses `policies/walk_ppo.zip`. Fall recovery is trained but not yet successful.
+
 Regenerate scene XML:
 
 ```bash

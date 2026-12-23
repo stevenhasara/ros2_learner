@@ -1,0 +1,297 @@
+"""Skill tasks on top of the hexapod: crouch, stand-up, recover, walk."""
+
+from __future__ import annotations
+
+import math
+from typing import Any, SupportsFloat
+
+import gymnasium as gym
+import mujoco
+import numpy as np
+from gymnasium import spaces
+
+from crx_hexapod.env import LEG_NAMES, N_ACTUATORS, N_LEGS, OBS_DIM, CrxHexapodEnv
+from crx_hexapod.poses import (
+    CROUCH_CTRL,
+    CROUCH_HEIGHT,
+    CROUCH_SETTLED_Z,
+    STAND_CTRL,
+    STAND_HEIGHT,
+    STAND_SETTLED_Z,
+    standup_ctrl,
+    walk_ctrl,
+    wrap_phase,
+)
+
+TASKS = ("crouch", "stand", "standup", "recover", "walk")
+# Extra obs: task one-hot (5) + cmd_vx (1) + sin/cos phase (2) + skill progress (1)
+SKILL_OBS_DIM = OBS_DIM + len(TASKS) + 1 + 2 + 1
+
+
+class CrxHexapodSkillEnv(CrxHexapodEnv):
+    """Residual joint control around a task reference pose / gait.
+
+    Action [-1, 1]^36 is a residual added to the task reference, scaled by
+    ``residual_scale`` radians, then clipped to joint limits.
+    """
+
+    def __init__(
+        self,
+        task: str = "crouch",
+        cmd_vx: float = 0.25,
+        residual_scale: float | None = None,
+        recover_tilt_deg: float = 55.0,
+        standup_duration_s: float = 2.0,
+        walk_freq_hz: float = 1.25,
+        **kwargs: Any,
+    ) -> None:
+        if task not in TASKS:
+            raise ValueError(f"unknown task {task!r}; expected one of {TASKS}")
+        kwargs.setdefault("max_episode_steps", 400)
+        super().__init__(**kwargs)
+        self.task = task
+        self.cmd_vx = float(cmd_vx)
+        if residual_scale is None:
+            residual_scale = {
+                "crouch": 0.04,
+                "stand": 0.08,
+                "standup": 0.06,
+                "recover": 1.05,
+                "walk": 0.35,
+            }[task]
+        self.residual_scale = float(residual_scale)
+        self.recover_tilt_deg = float(recover_tilt_deg)
+        self.standup_duration_s = float(standup_duration_s)
+        self.walk_freq_hz = float(walk_freq_hz)
+        self.observation_space = spaces.Box(
+            low=-np.inf, high=np.inf, shape=(SKILL_OBS_DIM,), dtype=np.float32
+        )
+        self._phase = 0.0
+        self._ref_ctrl = STAND_CTRL.copy()
+        self._skill_t = 0.0
+
+    def _task_onehot(self) -> np.ndarray:
+        v = np.zeros(len(TASKS), dtype=np.float64)
+        v[TASKS.index(self.task)] = 1.0
+        return v
+
+    def _progress(self) -> float:
+        if self.task == "standup":
+            return float(np.clip(self._skill_t / max(self.standup_duration_s, 1e-6), 0.0, 1.0))
+        return 0.0
+
+    def _skill_obs(self, base: np.ndarray) -> np.ndarray:
+        extra = np.concatenate(
+            [
+                self._task_onehot(),
+                np.array([self.cmd_vx], dtype=np.float64),
+                np.array([math.sin(self._phase), math.cos(self._phase)], dtype=np.float64),
+                np.array([self._progress()], dtype=np.float64),
+            ]
+        )
+        return np.concatenate([base.astype(np.float64), extra]).astype(np.float32)
+
+    def _ctrl_to_action(self, ctrl: np.ndarray) -> np.ndarray:
+        lo = self._jnt_range[:, 0]
+        hi = self._jnt_range[:, 1]
+        mid = 0.5 * (lo + hi)
+        half = np.maximum(0.5 * (hi - lo), 1e-6)
+        return ((ctrl - mid) / half).astype(np.float32)
+
+    def pose_action(self, ctrl: np.ndarray) -> np.ndarray:
+        """Absolute-mode action (for the base env). Skill env uses residuals."""
+        return self._ctrl_to_action(np.asarray(ctrl, dtype=np.float64))
+
+    def zero_residual(self) -> np.ndarray:
+        return np.zeros(N_ACTUATORS, dtype=np.float32)
+
+    def _reference_ctrl(self) -> np.ndarray:
+        if self.task == "crouch":
+            return CROUCH_CTRL.copy()
+        if self.task == "stand":
+            return STAND_CTRL.copy()
+        if self.task == "standup":
+            return standup_ctrl(self._progress())
+        if self.task == "recover":
+            return STAND_CTRL.copy()
+        if self.task == "walk":
+            return walk_ctrl(self._phase, self.cmd_vx)
+        return STAND_CTRL.copy()
+
+    def _apply_residual(self, action: np.ndarray) -> np.ndarray:
+        a = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
+        ref = self._reference_ctrl()
+        self._ref_ctrl = ref
+        ctrl = ref + a * self.residual_scale
+        lo = self._jnt_range[:, 0]
+        hi = self._jnt_range[:, 1]
+        return np.clip(ctrl, lo, hi)
+
+    def _set_keyframe(self, name: str) -> None:
+        kid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_KEY, name)
+        if kid < 0:
+            raise RuntimeError(f"missing keyframe {name}")
+        mujoco.mj_resetDataKeyframe(self.model, self.data, kid)
+
+    def _quat_from_rpy(self, roll: float, pitch: float, yaw: float) -> np.ndarray:
+        cr, sr = math.cos(roll / 2), math.sin(roll / 2)
+        cp, sp = math.cos(pitch / 2), math.sin(pitch / 2)
+        cy, sy = math.cos(yaw / 2), math.sin(yaw / 2)
+        # ZYX
+        w = cr * cp * cy + sr * sp * sy
+        x = sr * cp * cy - cr * sp * sy
+        y = cr * sp * cy + sr * cp * sy
+        z = cr * cp * sy - sr * sp * cy
+        q = np.array([w, x, y, z], dtype=np.float64)
+        return q / np.linalg.norm(q)
+
+    def reset(
+        self, *, seed: int | None = None, options: dict[str, Any] | None = None
+    ) -> tuple[np.ndarray, dict[str, Any]]:
+        gym.Env.reset(self, seed=seed)
+        options = options or {}
+        self._phase = float(self.np_random.uniform(0.0, 2.0 * math.pi)) if self.task == "walk" else 0.0
+        self._skill_t = 0.0
+        self._step_count = 0
+
+        if self.task == "crouch":
+            self._set_keyframe("crouch")
+        elif self.task == "standup":
+            self._set_keyframe("crouch")
+        elif self.task == "recover":
+            # Start from a settled stand, then tip the free platform so the
+            # robot must catch itself. The old drop-from-low-height reset put
+            # the legs through the floor and made even tiny tilts unrecoverable.
+            self._set_keyframe("stand")
+            for act_id, val in zip(self._actuator_ids, STAND_CTRL):
+                self.data.ctrl[act_id] = val
+            mujoco.mj_forward(self.model, self.data)
+            for _ in range(80):
+                mujoco.mj_step(self.model, self.data)
+            tilt = math.radians(float(options.get("tilt_deg", self.recover_tilt_deg)))
+            tilt *= float(self.np_random.uniform(0.85, 1.10))
+            axis = float(self.np_random.uniform(0.0, 2.0 * math.pi))
+            roll = tilt * math.cos(axis)
+            pitch = tilt * math.sin(axis)
+            yaw = float(self.np_random.uniform(-0.25, 0.25))
+            self.data.qpos[3:7] = self._quat_from_rpy(roll, pitch, yaw)
+            self.data.qvel[3] = float(self.np_random.uniform(-0.8, 0.8))
+            self.data.qvel[4] = float(self.np_random.uniform(-0.8, 0.8))
+        else:
+            self._set_keyframe("stand")
+
+        if self.task != "recover":
+            noise = float(options.get("joint_noise", 0.0))
+            if noise > 0:
+                for addr, (lo, hi) in zip(self._qpos_addrs, self._jnt_range):
+                    q = self.data.qpos[addr] + self.np_random.uniform(-noise, noise)
+                    self.data.qpos[addr] = float(np.clip(q, lo, hi))
+
+        ref = self._reference_ctrl()
+        for act_id, val in zip(self._actuator_ids, ref):
+            self.data.ctrl[act_id] = val
+        mujoco.mj_forward(self.model, self.data)
+
+        # Let the tipped stand fall for a short moment before the policy acts.
+        if self.task == "recover":
+            for _ in range(25):
+                mujoco.mj_step(self.model, self.data)
+
+        obs = self._skill_obs(self._get_obs())
+        info = {
+            "foot_contacts": self._foot_contacts(),
+            "platform_height": float(self.data.qpos[2]),
+            "task": self.task,
+            **self._undesired_contacts(),
+        }
+        return obs, info
+
+    def _upright(self) -> float:
+        quat = self.data.qpos[3:7]
+        return float(1.0 - 2.0 * (float(quat[1]) ** 2 + float(quat[2]) ** 2))
+
+    def step(
+        self, action: np.ndarray
+    ) -> tuple[np.ndarray, SupportsFloat, bool, bool, dict[str, Any]]:
+        ctrl = self._apply_residual(action)
+        for act_id, val in zip(self._actuator_ids, ctrl):
+            self.data.ctrl[act_id] = val
+
+        dt = self.frame_skip * float(self.model.opt.timestep)
+        for _ in range(self.frame_skip):
+            mujoco.mj_step(self.model, self.data)
+
+        self._step_count += 1
+        self._skill_t += dt
+        if self.task == "walk":
+            self._phase = wrap_phase(self._phase + 2.0 * math.pi * self.walk_freq_hz * dt)
+
+        base = self._get_obs()
+        obs = self._skill_obs(base)
+        z = float(self.data.qpos[2])
+        upright = self._upright()
+        feet = self._foot_contacts()
+        contacts = self._undesired_contacts()
+        vx = float(self.data.qvel[0])
+        vy = float(self.data.qvel[1])
+        penalty = (
+            contacts["penalty_leg_leg"]
+            + contacts["penalty_nonfoot_floor"]
+            + contacts["penalty_robot_platform"]
+        )
+
+        act = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
+        act_pen = 0.04 * float(np.mean(act * act))
+
+        if self.task == "crouch":
+            height_err = abs(z - CROUCH_SETTLED_Z)
+            reward = upright - 1.2 * height_err + 0.06 * feet.sum() - penalty - act_pen
+            reward -= 0.05 * (vx * vx + vy * vy)
+            terminated = bool(z < 0.45 or upright < 0.4 or not np.isfinite(obs).all())
+        elif self.task == "stand":
+            height_err = abs(z - STAND_SETTLED_Z)
+            reward = upright - 1.0 * height_err + 0.05 * feet.sum() - penalty - act_pen
+            terminated = bool(z < 0.55 or upright < 0.4 or not np.isfinite(obs).all())
+        elif self.task == "standup":
+            target_z = (1.0 - self._progress()) * CROUCH_SETTLED_Z + self._progress() * STAND_SETTLED_Z
+            height_err = abs(z - target_z)
+            reward = upright - 1.0 * height_err + 0.05 * feet.sum() - penalty - act_pen
+            reward += 0.4 * np.clip((z - CROUCH_SETTLED_Z) / (STAND_SETTLED_Z - CROUCH_SETTLED_Z), 0, 1)
+            terminated = bool(z < 0.40 or upright < 0.35 or not np.isfinite(obs).all())
+        elif self.task == "recover":
+            # Do not terminate on a fall; reward getting back to stand.
+            height_term = np.clip(z / STAND_SETTLED_Z, 0.0, 1.2)
+            reward = 1.4 * upright + 0.8 * height_term + 0.08 * feet.sum() - penalty
+            if upright > 0.9 and z > 1.15 and feet.sum() >= 4:
+                reward += 0.6
+            terminated = bool(not np.isfinite(obs).all())
+        else:  # walk
+            height_err = abs(z - STAND_SETTLED_Z)
+            track = math.exp(-((vx - self.cmd_vx) ** 2) / 0.08)
+            reward = (
+                1.6 * vx
+                + 0.8 * track
+                + 0.7 * upright
+                - 0.6 * height_err
+                + 0.04 * feet.sum()
+                - 0.15 * abs(vy)
+                - penalty
+            )
+            terminated = bool(z < 0.55 or upright < 0.35 or not np.isfinite(obs).all())
+
+        truncated = self._step_count >= self.max_episode_steps
+        info = {
+            "foot_contacts": feet.copy(),
+            "platform_height": z,
+            "upright": upright,
+            "vx": vx,
+            "vy": vy,
+            "task": self.task,
+            "cmd_vx": self.cmd_vx,
+            **contacts,
+        }
+        return obs, float(reward), terminated, truncated, info
+
+
+def make_skill_env(task: str, **kwargs: Any) -> CrxHexapodSkillEnv:
+    return CrxHexapodSkillEnv(task=task, **kwargs)

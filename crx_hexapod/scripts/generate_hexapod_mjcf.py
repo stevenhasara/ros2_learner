@@ -28,6 +28,9 @@ FOOT_POST_RADIUS = 0.015  # visual/collision post radius
 STAND_JOINTS = (0.0, 0.25, 1.8, 1.57, 0.0, 0.0)  # J1..J6, radians
 # Platform center slightly above the settled height so feet drop onto the floor.
 STAND_HEIGHT = 1.32  # m
+# Crouch: more folded hips, still foot-down; actuators can hold this pose.
+CROUCH_JOINTS = (0.0, 0.75, 3.0, 1.57, 0.0, 0.0)
+CROUCH_HEIGHT = 1.01  # m, spawn height; settles near 0.90 m
 
 LEG_NAMES = ("fl", "fr", "bl", "br", "ml", "mr")
 
@@ -220,6 +223,9 @@ def build_xml() -> str:
     qpos_joints = " ".join(joint_pose for _ in LEG_NAMES)
     ctrl = qpos_joints
     qpos = f"0 0 {STAND_HEIGHT} 1 0 0 0 {qpos_joints}"
+    crouch_pose = " ".join(f"{v:.6g}" for v in CROUCH_JOINTS)
+    crouch_joints = " ".join(crouch_pose for _ in LEG_NAMES)
+    crouch_qpos = f"0 0 {CROUCH_HEIGHT} 1 0 0 0 {crouch_joints}"
 
     sensors = "\n".join(
         f'    <touch name="{n}_foot_touch" site="{n}_foot_site"/>' for n in LEG_NAMES
@@ -324,6 +330,7 @@ def build_xml() -> str:
 
   <keyframe>
     <key name="stand" qpos="{qpos}" ctrl="{ctrl}"/>
+    <key name="crouch" qpos="{crouch_qpos}" ctrl="{crouch_joints}"/>
   </keyframe>
 </mujoco>
 """

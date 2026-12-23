@@ -1,0 +1,123 @@
+"""Train PPO policies for hexapod skills (CPU-friendly)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+
+from stable_baselines3 import PPO
+from stable_baselines3.common.env_util import make_vec_env
+from stable_baselines3.common.vec_env import DummyVecEnv, VecMonitor
+
+from crx_hexapod.skill_env import TASKS, CrxHexapodSkillEnv
+
+POLICY_DIR = Path(__file__).resolve().parent / "policies"
+
+DEFAULT_STEPS = {
+    "crouch": 40_000,
+    "stand": 30_000,
+    "standup": 80_000,
+    "recover": 250_000,
+    "walk": 250_000,
+}
+
+
+def policy_path(task: str) -> Path:
+    return POLICY_DIR / f"{task}_ppo.zip"
+
+
+def make_env(task: str, cmd_vx: float, recover_tilt_deg: float):
+    def _thunk():
+        return CrxHexapodSkillEnv(
+            task=task,
+            cmd_vx=cmd_vx,
+            recover_tilt_deg=recover_tilt_deg,
+        )
+
+    return _thunk
+
+
+def train_task(
+    task: str,
+    steps: int,
+    n_envs: int = 4,
+    cmd_vx: float = 0.30,
+    recover_tilt_deg: float = 50.0,
+    seed: int = 0,
+) -> Path:
+    POLICY_DIR.mkdir(parents=True, exist_ok=True)
+    env = make_vec_env(
+        make_env(task, cmd_vx, recover_tilt_deg),
+        n_envs=n_envs,
+        seed=seed,
+        vec_env_cls=DummyVecEnv,
+    )
+    env = VecMonitor(env)
+    # Hold/stand-up priors already work; keep exploration small so PPO does not
+    # kick the robot over. Recover/walk need larger residuals.
+    log_std = -2.5 if task in ("crouch", "stand", "standup") else -0.5
+    out = policy_path(task)
+    if out.is_file():
+        model = PPO.load(str(out), env=env, device="cpu")
+        print(f"resuming {out}")
+    else:
+        model = PPO(
+            "MlpPolicy",
+            env,
+            verbose=1,
+            seed=seed,
+            n_steps=512,
+            batch_size=256,
+            gamma=0.99,
+            learning_rate=3e-4,
+            clip_range=0.2,
+            ent_coef=0.0 if task in ("crouch", "stand", "standup") else 0.005,
+            device="cpu",
+            policy_kwargs={"net_arch": [256, 256], "log_std_init": log_std},
+        )
+    model.learn(total_timesteps=int(steps), progress_bar=False, reset_num_timesteps=False)
+    model.save(str(out))
+    meta = {
+        "task": task,
+        "steps": int(steps),
+        "cmd_vx": cmd_vx,
+        "recover_tilt_deg": recover_tilt_deg,
+        "n_envs": n_envs,
+    }
+    (POLICY_DIR / f"{task}_ppo.json").write_text(json.dumps(meta, indent=2))
+    env.close()
+    print(f"saved {out}")
+    return out
+
+
+def main() -> int:
+    p = argparse.ArgumentParser(description="Train hexapod skill policies with PPO")
+    p.add_argument("--task", choices=[*TASKS, "all"], default="all")
+    p.add_argument("--steps", type=int, default=0, help="override timesteps per task")
+    p.add_argument("--n-envs", type=int, default=4)
+    p.add_argument("--cmd-vx", type=float, default=0.30)
+    p.add_argument("--recover-tilt-deg", type=float, default=50.0)
+    p.add_argument("--seed", type=int, default=0)
+    args = p.parse_args()
+
+    tasks = list(TASKS) if args.task == "all" else [args.task]
+    # Curriculum order requested: crouch, stand-up, recover, walk. Stand is optional hold.
+    order = ["crouch", "standup", "recover", "walk", "stand"]
+    tasks = [t for t in order if t in tasks]
+    for task in tasks:
+        steps = args.steps or DEFAULT_STEPS[task]
+        print(f"=== training {task} for {steps} steps ===")
+        train_task(
+            task,
+            steps=steps,
+            n_envs=args.n_envs,
+            cmd_vx=args.cmd_vx,
+            recover_tilt_deg=args.recover_tilt_deg,
+            seed=args.seed,
+        )
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
