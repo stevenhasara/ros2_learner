@@ -44,7 +44,7 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         residual_scale: float | None = None,
         recover_tilt_deg: float = 22.0,
         standup_duration_s: float = 2.4,
-        walk_freq_hz: float = 1.2,
+        walk_freq_hz: float = 1.0,
         **kwargs: Any,
     ) -> None:
         if task not in TASKS:
@@ -58,8 +58,8 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
                 "crouch": 0.18,
                 "stand": 0.12,
                 "standup": 0.18,
-                "recover": 0.55,
-                "walk": 0.30,
+                "recover": 0.22,
+                "walk": 0.24,
             }[task]
         self.residual_scale = float(residual_scale)
         self.recover_tilt_deg = float(recover_tilt_deg)
@@ -189,9 +189,13 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             roll = tilt * math.cos(axis)
             pitch = tilt * math.sin(axis)
             yaw = float(self.np_random.uniform(-0.25, 0.25))
-            self.data.qpos[3:7] = self._quat_from_rpy(roll, pitch, yaw)
+            q_before = self.data.qpos[3:7].copy()
+            p_before = self.data.qpos[0:3].copy()
+            q_after = self._quat_from_rpy(roll, pitch, yaw)
+            self.data.qpos[3:7] = q_after
             self.data.qvel[3] = float(self.np_random.uniform(-0.25, 0.25))
             self.data.qvel[4] = float(self.np_random.uniform(-0.25, 0.25))
+            self._tip_rider_with_platform(p_before, q_before, q_after)
         else:
             self._set_keyframe("stand")
 
@@ -221,6 +225,36 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             **self._undesired_contacts(),
         }
         return obs, info
+
+    def _tip_rider_with_platform(
+        self, p_before: np.ndarray, q_before: np.ndarray, q_after: np.ndarray
+    ) -> None:
+        """Keep the free rider standing on the deck when recovery tips the platform."""
+        jid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, "rider_free")
+        if jid < 0:
+            return
+        adr = int(self.model.jnt_qposadr[jid])
+        dof = int(self.model.jnt_dofadr[jid])
+        # Rotation that takes the settled platform orientation to the tipped one.
+        q_before_inv = np.array([q_before[0], -q_before[1], -q_before[2], -q_before[3]])
+        delta = np.zeros(4)
+        mujoco.mju_mulQuat(delta, q_after, q_before_inv)
+        rel = self.data.qpos[adr : adr + 3] - p_before
+        rotated = np.zeros(3)
+        mujoco.mju_rotVecQuat(rotated, rel, delta)
+        self.data.qpos[adr : adr + 3] = self.data.qpos[0:3] + rotated
+        rider_quat = np.zeros(4)
+        mujoco.mju_mulQuat(rider_quat, delta, self.data.qpos[adr + 3 : adr + 7])
+        self.data.qpos[adr + 3 : adr + 7] = rider_quat
+        self.data.qvel[dof : dof + 6] = 0.0
+
+    def _rider_upright(self) -> float:
+        jid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, "rider_free")
+        if jid < 0:
+            return 1.0
+        adr = int(self.model.jnt_qposadr[jid])
+        quat = self.data.qpos[adr + 3 : adr + 7]
+        return float(1.0 - 2.0 * (float(quat[1]) ** 2 + float(quat[2]) ** 2))
 
     def _roll(self) -> float:
         w, x, y, z = self.data.qpos[3:7]
@@ -318,12 +352,13 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             reward += posture_term
             if upright > 0.9 and z > 1.15 and feet.sum() >= 4:
                 reward += 0.6
+            reward += 0.4 * self._rider_upright()
             terminated = bool(not np.isfinite(obs).all())
         else:  # walk
             height_err = abs(z - STAND_SETTLED_Z)
             track = math.exp(-((vx - self.cmd_vx) ** 2) / 0.08)
             reward = (
-                1.2 * vx
+                2.4 * vx
                 + 0.8 * track
                 + 0.9 * upright
                 - 2.0 * height_err
@@ -332,7 +367,11 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
                 - penalty
                 + posture_term
             )
-            terminated = bool(z < 0.95 or upright < 0.55 or not np.isfinite(obs).all())
+            rider_up = self._rider_upright()
+            reward += 0.6 * rider_up
+            if rider_up < 0.5:
+                reward -= 1.0
+            terminated = bool(z < 0.95 or upright < 0.55 or rider_up < 0.2 or not np.isfinite(obs).all())
 
         truncated = self._step_count >= self.max_episode_steps
         info = {

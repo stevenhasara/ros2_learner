@@ -26,6 +26,7 @@ def run_episode(env: CrxHexapodSkillEnv, model, seed: int) -> dict:
     rew = 0.0
     zs, vxs, feet, ups, nfs = [], [], [], [], []
     nf_end = 0.0
+    rider_up_end = 1.0
     steps = 0
     while not done:
         if model is None:
@@ -40,6 +41,7 @@ def run_episode(env: CrxHexapodSkillEnv, model, seed: int) -> dict:
         ups.append(info["upright"])
         nfs.append(info["n_nonfoot_floor"])
         nf_end = float(info["n_nonfoot_floor"])
+        rider_up_end = float(env._rider_upright()) if hasattr(env, "_rider_upright") else 1.0
         steps += 1
         done = bool(term or trunc)
     return {
@@ -52,6 +54,7 @@ def run_episode(env: CrxHexapodSkillEnv, model, seed: int) -> dict:
         "upright_end": ups[-1],
         "nf_max": float(np.max(nfs)),
         "nf_end": nf_end,
+        "rider_up_end": rider_up_end,
         "fell": bool(info.get("upright", 1) < 0.5 or zs[-1] < 0.55),
     }
 
@@ -78,6 +81,7 @@ def success(task: str, ep: dict) -> bool:
             and ep["feet_end"] >= 4
             and ep["vx_mean"] > 0.12
             and ep["upright_end"] > 0.75
+            and ep.get("rider_up_end", 1.0) > 0.7
         )
     return False
 

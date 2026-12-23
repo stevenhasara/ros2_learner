@@ -48,7 +48,7 @@ python -m crx_hexapod.play --task walk --cmd-vx 0.45
 python -m crx_hexapod.eval_skills --episodes 12 --cmd-vx 0.45 --recover-tilt-deg 18
 ```
 
-On the outward stand with the rider mesh: crouch and stand-up 12/12. Walk does not hold stand height for a full episode. Recovery was left unchanged and is 0/12 from 25° tips.
+On the rider model: crouch and stand-up 12/12. Retrained walk is 0/12 because the rider falls off, even though the platform stays up and moves about 0.26 m/s. Retrained recovery is 0/12 from 25° tips.
 
 Regenerate scene XML:
 

@@ -313,7 +313,7 @@ def build_xml() -> str:
       <geom contype="0" conaffinity="0" mass="0" group="2"/>
     </default>
     <default class="rider_foot">
-      <geom type="box" rgba="0.25 0.14 0.08 0" friction="1.4 0.2 0.02" mass="0"
+      <geom type="box" rgba="0.25 0.14 0.08 0" friction="2.8 0.4 0.04" mass="0"
         solref="0.01 1" solimp="0.95 0.99 0.001"/>
     </default>
   </default>
@@ -374,9 +374,9 @@ def build_xml() -> str:
       <geom name="rider_mesh" class="rider_visual" type="mesh" mesh="rider"
         quat="{RIDER_MESH_QUAT}" material="rider_skin"/>
       <geom name="rider_foot_left" class="rider_foot"
-        pos="{left_foot[0]:.4f} {left_foot[1]:.4f} {left_foot[2]:.4f}" size="0.055 0.12 0.020"/>
+          pos="{left_foot[0]:.4f} {left_foot[1]:.4f} {left_foot[2]:.4f}" size="0.07 0.14 0.022"/>
       <geom name="rider_foot_right" class="rider_foot"
-        pos="{right_foot[0]:.4f} {right_foot[1]:.4f} {right_foot[2]:.4f}" size="0.055 0.12 0.020"/>
+        pos="{right_foot[0]:.4f} {right_foot[1]:.4f} {right_foot[2]:.4f}" size="0.07 0.14 0.022"/>
       <geom name="santa_hat" class="rider_visual" type="mesh" mesh="santa_hat"
         pos="0 {-0.013 * RIDER_SCALE:.4f} {hat_z:.4f}" material="santa_red"/>
       <geom name="santa_brim" class="rider_visual" type="cylinder"
