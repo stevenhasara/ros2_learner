@@ -307,14 +307,14 @@ def build_xml() -> str:
         solref="0.02 1" solimp="0.9 0.95 0.001"/>
     </default>
     <default class="platform_geom">
-      <geom type="box" rgba="0.45 0.48 0.52 1" friction="0.8 0.4 0.1" mass="0"/>
+      <geom type="box" rgba="0.45 0.48 0.52 1" friction="2.2 0.6 0.08" mass="0"/>
     </default>
     <default class="rider_visual">
       <geom contype="0" conaffinity="0" mass="0" group="2"/>
     </default>
     <default class="rider_foot">
-      <geom type="box" rgba="0.25 0.14 0.08 0" friction="2.8 0.4 0.04" mass="0"
-        solref="0.01 1" solimp="0.95 0.99 0.001"/>
+      <geom type="box" rgba="0.25 0.14 0.08 0" friction="3.2 0.8 0.12" condim="4" mass="0"
+        solref="0.008 1" solimp="0.95 0.99 0.001"/>
     </default>
   </default>
 
@@ -385,6 +385,13 @@ def build_xml() -> str:
         pos="0 {-0.013 * RIDER_SCALE:.4f} {hat_z + 0.23:.4f}" size="0.035" material="santa_white"/>
     </body>
   </worldbody>
+
+  <!-- Friction and reward did not keep the free rider on the deck during walk.
+       A soft weld keeps the rider with the platform while still letting it lean. -->
+  <equality>
+    <weld name="rider_deck" body1="platform" body2="rider"
+      solref="0.05 1" solimp="0.8 0.92 0.01" torquescale="0.35"/>
+  </equality>
 
   <contact>
 {"".join(excludes(f"{n}_") for n in LEG_NAMES)}

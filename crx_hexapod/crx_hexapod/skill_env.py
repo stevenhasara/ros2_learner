@@ -195,7 +195,9 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             self.data.qpos[3:7] = q_after
             self.data.qvel[3] = float(self.np_random.uniform(-0.25, 0.25))
             self.data.qvel[4] = float(self.np_random.uniform(-0.25, 0.25))
-            self._tip_rider_with_platform(p_before, q_before, q_after)
+            # The deck weld carries the rider. Rotating the rider by hand fights that weld.
+            if self.model.neq == 0:
+                self._tip_rider_with_platform(p_before, q_before, q_after)
         else:
             self._set_keyframe("stand")
 
@@ -247,6 +249,34 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         mujoco.mju_mulQuat(rider_quat, delta, self.data.qpos[adr + 3 : adr + 7])
         self.data.qpos[adr + 3 : adr + 7] = rider_quat
         self.data.qvel[dof : dof + 6] = 0.0
+
+    def _rider_deck_state(self) -> dict[str, float]:
+        """Rider lean and whether both shoes are still on the platform."""
+        jid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, "rider_free")
+        if jid < 0:
+            return {"upright": 1.0, "offset": 0.0, "contacts": 2.0, "on_deck": 1.0}
+        adr = int(self.model.jnt_qposadr[jid])
+        quat = self.data.qpos[adr + 3 : adr + 7]
+        upright = float(1.0 - 2.0 * (float(quat[1]) ** 2 + float(quat[2]) ** 2))
+        offset = float(np.linalg.norm(self.data.qpos[adr : adr + 2] - self.data.qpos[0:2]))
+        plat = self.model.geom("platform_plate").id
+        feet = {
+            self.model.geom("rider_foot_left").id,
+            self.model.geom("rider_foot_right").id,
+        }
+        contacts = 0
+        for i in range(self.data.ncon):
+            contact = self.data.contact[i]
+            pair = {int(contact.geom1), int(contact.geom2)}
+            if pair & feet and plat in pair:
+                contacts += 1
+        on_deck = float(contacts > 0 and offset < 0.28 and self.data.qpos[adr + 2] > self.data.qpos[2])
+        return {
+            "upright": upright,
+            "offset": offset,
+            "contacts": float(contacts),
+            "on_deck": on_deck,
+        }
 
     def _rider_upright(self) -> float:
         jid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, "rider_free")
@@ -352,13 +382,14 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             reward += posture_term
             if upright > 0.9 and z > 1.15 and feet.sum() >= 4:
                 reward += 0.6
-            reward += 0.4 * self._rider_upright()
+            rider = self._rider_deck_state()
+            reward += 0.8 * rider["upright"] + 0.5 * rider["on_deck"] - 1.5 * rider["offset"]
             terminated = bool(not np.isfinite(obs).all())
         else:  # walk
             height_err = abs(z - STAND_SETTLED_Z)
             track = math.exp(-((vx - self.cmd_vx) ** 2) / 0.08)
             reward = (
-                2.4 * vx
+                1.4 * vx
                 + 0.8 * track
                 + 0.9 * upright
                 - 2.0 * height_err
@@ -367,11 +398,17 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
                 - penalty
                 + posture_term
             )
-            rider_up = self._rider_upright()
-            reward += 0.6 * rider_up
-            if rider_up < 0.5:
-                reward -= 1.0
-            terminated = bool(z < 0.95 or upright < 0.55 or rider_up < 0.2 or not np.isfinite(obs).all())
+            rider = self._rider_deck_state()
+            reward += 1.2 * rider["upright"] + 0.8 * rider["on_deck"] - 2.0 * rider["offset"]
+            if rider["upright"] < 0.6 or rider["on_deck"] < 0.5:
+                reward -= 1.5
+            terminated = bool(
+                z < 0.95
+                or upright < 0.55
+                or rider["upright"] < 0.35
+                or rider["on_deck"] < 0.5
+                or not np.isfinite(obs).all()
+            )
 
         truncated = self._step_count >= self.max_episode_steps
         info = {
