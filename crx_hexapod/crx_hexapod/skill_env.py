@@ -163,6 +163,9 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         gym.Env.reset(self, seed=seed)
         options = options or {}
         self._phase = float(self.np_random.uniform(0.0, 2.0 * math.pi)) if self.task == "walk" else 0.0
+        self._walk_x0 = 0.0
+        self._walk_forward = 0.0
+        self._rider_off_steps = 0
         self._skill_t = 0.0
         self._step_count = 0
         self._recover_mode = "catch"
@@ -218,10 +221,13 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             for _ in range(8):
                 mujoco.mj_step(self.model, self.data)
 
+        self._walk_x0 = float(self.data.qpos[0])
+        self._walk_forward = 0.0
         obs = self._skill_obs(self._get_obs())
         info = {
             "foot_contacts": self._foot_contacts(),
             "platform_height": float(self.data.qpos[2]),
+            "forward": 0.0,
             "task": self.task,
             **self._undesired_contacts(),
         }
@@ -406,33 +412,38 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             terminated = bool(not np.isfinite(obs).all())
         else:  # walk
             height_err = abs(z - STAND_SETTLED_Z)
-            track = math.exp(-((vx - self.cmd_vx) ** 2) / 0.08)
+            rider = self._rider_deck_state()
+            forward = float(self.data.qpos[0]) - self._walk_x0
+            # Reward distance gained while the rider is still aboard and upright.
             reward = (
-                2.0 * vx
-                + 0.8 * track
-                + 0.9 * upright
-                - 2.0 * height_err
-                + 0.06 * feet.sum()
-                - 0.15 * abs(vy)
+                6.0 * (forward - self._walk_forward)
+                + 0.4 * upright
+                - 0.8 * height_err
+                + 0.03 * feet.sum()
                 - penalty
                 + posture_term
+                + 0.3 * rider["upright"]
             )
-            rider = self._rider_deck_state()
-            reward += 1.2 * rider["upright"] + 0.8 * rider["on_deck"] - 2.0 * rider["offset"]
-            if rider["upright"] < 0.6 or rider["on_deck"] < 0.5:
-                reward -= 1.5
-            terminated = bool(
-                z < 0.95
+            self._walk_forward = forward
+            if rider["on_deck"] < 0.5:
+                self._rider_off_steps += 1
+            else:
+                self._rider_off_steps = 0
+            # A single contact flicker is not a fall. Count the rider off only
+            # after the shoes stay off the deck, or the rider tips past 0.45.
+            fallen = (
+                rider["upright"] < 0.45
+                or self._rider_off_steps >= 8
+                or z < 0.95
                 or upright < 0.55
-                or rider["upright"] < 0.35
-                or rider["on_deck"] < 0.5
-                or not np.isfinite(obs).all()
             )
+            terminated = bool(fallen or not np.isfinite(obs).all())
 
         truncated = self._step_count >= self.max_episode_steps
         info = {
             "foot_contacts": feet.copy(),
             "platform_height": z,
+            "forward": float(self.data.qpos[0]) - getattr(self, "_walk_x0", 0.0),
             "upright": upright,
             "vx": vx,
             "vy": vy,

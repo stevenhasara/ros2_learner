@@ -17,14 +17,12 @@ PLATFORM_THICKNESS = 0.04  # m
 # Solid 6061 aluminum plate: 0.95 * 0.65 * 0.04 * 2700 kg/m^3 ≈ 66.7 kg.
 PLATFORM_DENSITY = 2700.0  # kg/m^3
 PLATFORM_MASS = PLATFORM_LENGTH * PLATFORM_WIDTH * PLATFORM_THICKNESS * PLATFORM_DENSITY
-# Rider mesh is a Y-up T-pose, native height 0.908912 m. Scale to 1.75 m.
-# Mass stays the 80 kg placeholder: the native mesh scale is not a measured body.
+# The real mesh stands still, but the unrigged T-pose tips within a few
+# centimeters of walking. The rider is a free domino stand-in instead.
+# Slight squat: shorter and wider than a full stand, with a lower CoM.
 RIDER_MASS = 80.0  # kg
-RIDER_NATIVE_HEIGHT = 0.908912  # m
-RIDER_HEIGHT = 1.75  # m
-RIDER_SCALE = RIDER_HEIGHT / RIDER_NATIVE_HEIGHT
-# MuJoCo is Z-up. +90 deg about X maps mesh Y to world Z.
-RIDER_MESH_QUAT = "0.70710678 0.70710678 0 0"
+RIDER_HEIGHT = 1.28  # m, slight squat; the box cannot bend knees
+RIDER_COM_Z = 0.58  # m, lower than a straight stand
 
 # Mount inset from outer edges so bases clear the rim.
 MOUNT_INSET = 0.08  # m
@@ -219,15 +217,14 @@ def build_xml() -> str:
     ixx = (1.0 / 12.0) * m_plat * (PLATFORM_WIDTH**2 + PLATFORM_THICKNESS**2)
     iyy = (1.0 / 12.0) * m_plat * (PLATFORM_LENGTH**2 + PLATFORM_THICKNESS**2)
     izz = (1.0 / 12.0) * m_plat * (PLATFORM_LENGTH**2 + PLATFORM_WIDTH**2)
-    # Free rider, feet on the deck. Not welded: it can tip if the platform tilts.
-    rider_com_z = 0.55 * RIDER_HEIGHT
-    rider_radius = 0.16
-    rider_ixx = (RIDER_MASS / 12.0) * (3.0 * rider_radius**2 + RIDER_HEIGHT**2)
-    rider_izz = 0.5 * RIDER_MASS * rider_radius**2
-    # Foot centers from the source mesh, after Y-up to Z-up and the height scale.
-    foot_scale = RIDER_SCALE
-    left_foot = (-0.128806 * foot_scale, -0.031006 * foot_scale, 0.020)
-    right_foot = (0.124537 * foot_scale, -0.028709 * foot_scale, 0.020)
+    # Free domino, feet on the deck. Not welded: it can tip if the platform tilts.
+    rider_com_z = RIDER_COM_Z
+    rider_hx, rider_hy, rider_hz = 0.16, 0.11, 0.56
+    rider_ixx = (RIDER_MASS / 12.0) * ((2 * rider_hy) ** 2 + (2 * rider_hz) ** 2)
+    rider_iyy = (RIDER_MASS / 12.0) * ((2 * rider_hx) ** 2 + (2 * rider_hz) ** 2)
+    rider_izz = (RIDER_MASS / 12.0) * ((2 * rider_hx) ** 2 + (2 * rider_hy) ** 2)
+    left_foot = (-0.16, 0.0, 0.022)
+    right_foot = (0.16, 0.0, 0.022)
     hat_z = RIDER_HEIGHT - 0.02
 
     mesh_assets = "\n".join(f'    <mesh file="{name}.obj"/>' for name in VISUAL_MESHES)
@@ -270,7 +267,7 @@ def build_xml() -> str:
   Do not hand-edit; regenerate instead.
 
   Platform: {PLATFORM_LENGTH} m x {PLATFORM_WIDTH} m x {PLATFORM_THICKNESS} m, {PLATFORM_MASS:.1f} kg aluminum
-  Rider: T-pose mesh, {RIDER_HEIGHT:.2f} m, {RIDER_MASS:.0f} kg, free body on rider_attach
+  Rider: free domino stand-in, slight squat {RIDER_HEIGHT:.2f} m, {RIDER_MASS:.0f} kg, feet not fixed
   Outward stand: J1=0, arms splayed away from the platform center
   Foot: post {FOOT_POST_LENGTH} m, sphere radius {FOOT_RADIUS} m (half-sphere intent)
   Arm source: MuJoCo Menagerie fanuc_crx5ia (Apache-2.0) / FANUC fanuc_description
@@ -340,11 +337,9 @@ def build_xml() -> str:
     <material class="crx5ia" name="charcoal" rgba="0.278 0.278 0.278 1"/>
     <material class="crx5ia" name="black" rgba="0.102 0.102 0.102 1"/>
     <material class="crx5ia" name="red" rgba="1 0 0 1"/>
-    <texture type="2d" name="rider_albedo" file="rider_albedo.png"/>
-    <material name="rider_skin" texture="rider_albedo" specular="0.2" shininess="0.1"/>
+    <material name="rider_domino" rgba="0.20 0.42 0.72 1"/>
     <material name="santa_red" rgba="0.75 0.05 0.08 1"/>
     <material name="santa_white" rgba="0.95 0.95 0.95 1"/>
-    <mesh name="rider" file="rider.obj" scale="{RIDER_SCALE:.6f} {RIDER_SCALE:.6f} {RIDER_SCALE:.6f}"/>
     <mesh name="santa_hat" file="santa_hat.obj"/>
 
 {mesh_assets}
@@ -366,32 +361,25 @@ def build_xml() -> str:
 {"".join(legs_xml)}
     </body>
 
-    <!-- Free T-pose rider. MuJoCo free joints must be top-level. Feet rest on the deck; the body is not welded. -->
+    <!-- Free domino stand-in. Slight squat, feet not fixed to the plate. -->
     <body name="rider" pos="0 0 {STAND_HEIGHT + hz}">
       <freejoint name="rider_free"/>
       <inertial pos="0 0 {rider_com_z:.4f}" mass="{RIDER_MASS}"
-        diaginertia="{rider_ixx:.4f} {rider_ixx:.4f} {rider_izz:.4f}"/>
-      <geom name="rider_mesh" class="rider_visual" type="mesh" mesh="rider"
-        quat="{RIDER_MESH_QUAT}" material="rider_skin"/>
+        diaginertia="{rider_ixx:.4f} {rider_iyy:.4f} {rider_izz:.4f}"/>
+      <geom name="rider_body" class="rider_visual" type="box"
+        pos="0 0 {rider_hz + 0.06:.3f}" size="{rider_hx} {rider_hy} {rider_hz}" material="rider_domino"/>
       <geom name="rider_foot_left" class="rider_foot"
-          pos="{left_foot[0]:.4f} {left_foot[1]:.4f} {left_foot[2]:.4f}" size="0.07 0.14 0.022"/>
+        pos="{left_foot[0]:.4f} {left_foot[1]:.4f} {left_foot[2]:.4f}" size="0.09 0.16 0.022"/>
       <geom name="rider_foot_right" class="rider_foot"
-        pos="{right_foot[0]:.4f} {right_foot[1]:.4f} {right_foot[2]:.4f}" size="0.07 0.14 0.022"/>
+        pos="{right_foot[0]:.4f} {right_foot[1]:.4f} {right_foot[2]:.4f}" size="0.09 0.16 0.022"/>
       <geom name="santa_hat" class="rider_visual" type="mesh" mesh="santa_hat"
-        pos="0 {-0.013 * RIDER_SCALE:.4f} {hat_z:.4f}" material="santa_red"/>
+        pos="0 0 {hat_z:.4f}" material="santa_red"/>
       <geom name="santa_brim" class="rider_visual" type="cylinder"
-        pos="0 {-0.013 * RIDER_SCALE:.4f} {hat_z:.4f}" size="0.13 0.018" material="santa_white"/>
+        pos="0 0 {hat_z:.4f}" size="0.13 0.018" material="santa_white"/>
       <geom name="santa_pom" class="rider_visual" type="sphere"
-        pos="0 {-0.013 * RIDER_SCALE:.4f} {hat_z + 0.23:.4f}" size="0.035" material="santa_white"/>
+        pos="0 0 {hat_z + 0.23:.4f}" size="0.035" material="santa_white"/>
     </body>
   </worldbody>
-
-  <!-- Friction and reward did not keep the free rider on the deck during walk.
-       A soft weld keeps the rider with the platform while still letting it lean. -->
-  <equality>
-    <weld name="rider_deck" body1="platform" body2="rider"
-      solref="0.05 1" solimp="0.8 0.92 0.01" torquescale="0.35"/>
-  </equality>
 
   <contact>
 {"".join(excludes(f"{n}_") for n in LEG_NAMES)}

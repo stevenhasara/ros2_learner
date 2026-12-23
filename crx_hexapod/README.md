@@ -27,7 +27,7 @@ obs, info = env.reset()
 | Item | Value |
 |------|--------|
 | Platform | **0.95 × 0.65 × 0.04 m**, **66.7 kg** (6061 aluminum plate) |
-| Rider | T-pose mesh on `rider_attach`, scaled to **1.75 m**, **80 kg**, free body with feet on the deck |
+| Rider | free 80 kg domino stand-in, slight squat, feet not fixed. The T-pose mesh stands but cannot ride. |
 | Legs | 4 corners + 2 mid-side, inverted and yawed so J1 = 0 points each shoulder outward |
 | Foot | 2 in (0.0508 m) post + 6 in Ø half-sphere intent (r = 0.0762 m sphere collision) |
 | Stand | Outward splay on the six rubber feet; J3 elbow held below 170° |
@@ -48,7 +48,7 @@ python -m crx_hexapod.play --task walk --cmd-vx 0.45
 python -m crx_hexapod.eval_skills --episodes 12 --cmd-vx 0.45 --recover-tilt-deg 18
 ```
 
-On the rider model: crouch and stand-up 12/12. Walk is 9/12 with the rider kept on the deck by a soft weld, mean speed about 0.15 m/s. Recovery is 0/12 from 25° tips.
+With the free domino rider: crouch and stand-up 12/12. Walk mean forward distance is about 0.55 m, and the rider stayed on in 12/12 trials. Recovery is 0/12 from 25° tips.
 
 Regenerate scene XML:
 
