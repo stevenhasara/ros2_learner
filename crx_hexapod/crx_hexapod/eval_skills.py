@@ -73,9 +73,11 @@ def success(task: str, ep: dict) -> bool:
         # Score the recovered stand. Brief non-foot contact while catching a tip is allowed.
         return (
             ep["z_end"] > 1.22
-            and ep["feet_end"] >= 5
+            and ep["feet_end"] >= 6
             and ep["upright_end"] > 0.95
             and ep.get("nf_end", ep["nf_max"]) == 0
+            and ep.get("rider_on_deck", 0.0) > 0.5
+            and ep.get("rider_up_end", 0.0) > 0.7
         )
     if task == "walk":
         return (

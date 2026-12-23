@@ -121,7 +121,7 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             if self._recover_mode == "catch":
                 if self._upright() < 0.55:
                     return lock_wrists(STAND_CTRL.copy())
-                return recover_catch_ctrl(self._roll())
+                return recover_catch_ctrl(self._roll(), self._pitch())
             if self._recover_mode == "standup":
                 prog = self._recover_up_t / max(self.standup_duration_s, 1e-6)
                 return lock_wrists(standup_ctrl(prog))
@@ -195,9 +195,8 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             self.data.qpos[3:7] = q_after
             self.data.qvel[3] = float(self.np_random.uniform(-0.25, 0.25))
             self.data.qvel[4] = float(self.np_random.uniform(-0.25, 0.25))
-            # The deck weld carries the rider. Rotating the rider by hand fights that weld.
-            if self.model.neq == 0:
-                self._tip_rider_with_platform(p_before, q_before, q_after)
+            # Put the rider on the tipped deck in the weld pose, leaning with the platform.
+            self._place_rider_on_tipped_deck()
         else:
             self._set_keyframe("stand")
 
@@ -286,9 +285,29 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         quat = self.data.qpos[adr + 3 : adr + 7]
         return float(1.0 - 2.0 * (float(quat[1]) ** 2 + float(quat[2]) ** 2))
 
+    def _place_rider_on_tipped_deck(self) -> None:
+        """Seat the rider on the deck after a recovery tip, matching the soft weld."""
+        jid = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_JOINT, "rider_free")
+        if jid < 0:
+            return
+        adr = int(self.model.jnt_qposadr[jid])
+        dof = int(self.model.jnt_dofadr[jid])
+        offset = np.array([0.0, 0.0, 0.02], dtype=np.float64)
+        rotated = np.zeros(3, dtype=np.float64)
+        mujoco.mju_rotVecQuat(rotated, offset, self.data.qpos[3:7])
+        self.data.qpos[adr : adr + 3] = self.data.qpos[0:3] + rotated
+        self.data.qpos[adr + 3 : adr + 7] = self.data.qpos[3:7]
+        self.data.qvel[dof : dof + 6] = 0.0
+
     def _roll(self) -> float:
         w, x, y, z = self.data.qpos[3:7]
         return float(math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)))
+
+    def _pitch(self) -> float:
+        w, x, y, z = self.data.qpos[3:7]
+        sinp = 2.0 * (w * y - z * x)
+        sinp = float(np.clip(sinp, -1.0, 1.0))
+        return float(math.asin(sinp))
 
     def _update_recover_mode(self, dt: float) -> None:
         z = float(self.data.qpos[2])
@@ -389,7 +408,7 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             height_err = abs(z - STAND_SETTLED_Z)
             track = math.exp(-((vx - self.cmd_vx) ** 2) / 0.08)
             reward = (
-                1.4 * vx
+                2.0 * vx
                 + 0.8 * track
                 + 0.9 * upright
                 - 2.0 * height_err

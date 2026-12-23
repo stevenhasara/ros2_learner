@@ -42,7 +42,8 @@ def tile_pose(joints6: np.ndarray) -> np.ndarray:
 STAND_CTRL = tile_pose(STAND_JOINTS)
 CROUCH_CTRL = tile_pose(CROUCH_JOINTS)
 
-# Platform-frame mount Y, used by the roll catch.
+# Platform-frame mount XY, used by the tip catch.
+_MOUNT_X = np.array([0.395, 0.395, -0.395, -0.395, 0.0, 0.0], dtype=np.float64)
 _MOUNT_Y = np.array([0.245, -0.245, 0.245, -0.245, 0.245, -0.245], dtype=np.float64)
 
 
@@ -55,15 +56,18 @@ def lock_wrists(ctrl: np.ndarray) -> np.ndarray:
     return out
 
 
-def recover_catch_ctrl(roll: float, gain: float | None = None) -> np.ndarray:
-    """Crouch with wrists locked foot-down, lengthening the downhill side."""
+def recover_catch_ctrl(roll: float, pitch: float = 0.0, gain: float | None = None) -> np.ndarray:
+    """Crouch with wrists locked foot-down, lengthening the downhill legs."""
+    tilt = max(abs(float(roll)), abs(float(pitch)))
     if gain is None:
-        gain = 2.8 if abs(float(roll)) > 0.28 else 1.8
-    ctrl = CROUCH_CTRL.copy()
-    for i, my in enumerate(_MOUNT_Y):
-        adj = gain * float(roll) * float(np.sign(my))
-        ctrl[i * 6 + 1] = float(np.clip(CROUCH_JOINTS[1] + adj, 0.2, 1.4))
-        ctrl[i * 6 + 2] = float(np.clip(CROUCH_JOINTS[2] - 0.3 * adj, 1.4, 2.6))
+        gain = 0.7 if tilt > 0.28 else 0.45
+    # Keep the outward stand so the wrists do not fold onto the floor.
+    ctrl = STAND_CTRL.copy()
+    for i, (mx, my) in enumerate(zip(_MOUNT_X, _MOUNT_Y)):
+        # Roll drops the +Y or -Y side. Pitch drops the +X or -X side.
+        adj = gain * (float(roll) * float(np.sign(my)) - float(pitch) * float(np.sign(mx)))
+        ctrl[i * 6 + 1] = float(np.clip(STAND_JOINTS[1] + adj, 0.30, 0.90))
+        ctrl[i * 6 + 2] = float(np.clip(STAND_JOINTS[2] - 0.15 * adj, 1.90, 2.30))
     return lock_wrists(ctrl)
 
 
