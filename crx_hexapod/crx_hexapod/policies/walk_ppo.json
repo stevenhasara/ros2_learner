@@ -1,7 +1,7 @@
 {
   "task": "walk",
-  "steps": 250000,
-  "cmd_vx": 0.4,
+  "steps": 300000,
+  "cmd_vx": 0.35,
   "recover_tilt_deg": 50.0,
   "n_envs": 4
 }

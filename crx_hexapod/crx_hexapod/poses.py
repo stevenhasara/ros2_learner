@@ -85,8 +85,8 @@ def walk_ctrl(
     phase: float,
     cmd_vx: float,
     *,
-    lift: float = 0.08,
-    stride: float = 0.14,
+    lift: float = 0.05,
+    stride: float = 0.12,
 ) -> np.ndarray:
     """Tripod gait around the stand pose. phase is radians.
 

@@ -19,7 +19,7 @@ DEFAULT_STEPS = {
     "stand": 30_000,
     "standup": 80_000,
     "recover": 250_000,
-    "walk": 250_000,
+    "walk": 400_000,
 }
 
 
@@ -33,9 +33,25 @@ def make_env(task: str, cmd_vx: float, recover_tilt_deg: float):
             task=task,
             cmd_vx=cmd_vx,
             recover_tilt_deg=recover_tilt_deg,
+            max_episode_steps=900 if task == "walk" else 400,
         )
 
     return _thunk
+
+
+def _walk_distance(model, cmd_vx: float, episodes: int = 4) -> float:
+    dists = []
+    for seed in range(episodes):
+        env = CrxHexapodSkillEnv(task="walk", cmd_vx=cmd_vx, max_episode_steps=900)
+        obs, info = env.reset(seed=seed)
+        done = False
+        while not done:
+            action, _ = model.predict(obs, deterministic=True)
+            obs, _, term, trunc, info = env.step(action)
+            done = bool(term or trunc)
+        dists.append(float(info["forward"]))
+        env.close()
+    return float(sum(dists) / len(dists))
 
 
 def train_task(
@@ -56,7 +72,7 @@ def train_task(
     env = VecMonitor(env)
     # Hold/stand-up priors already work; keep exploration small so PPO does not
     # kick the robot over. Recover/walk need larger residuals.
-    log_std = -2.5 if task in ("crouch", "stand", "standup") else -0.5
+    log_std = -2.5 if task in ("crouch", "stand", "standup") else (-1.8 if task == "walk" else -0.5)
     out = policy_path(task)
     if out.is_file():
         model = PPO.load(str(out), env=env, device="cpu")
@@ -76,7 +92,25 @@ def train_task(
             device="cpu",
             policy_kwargs={"net_arch": [256, 256], "log_std_init": log_std},
         )
-    model.learn(total_timesteps=int(steps), progress_bar=False, reset_num_timesteps=False)
+    # Walk training can collapse late. Keep the checkpoint that travels farthest.
+    if task == "walk":
+        best_dist = -1e9
+        best_path = POLICY_DIR / "walk_ppo_best.zip"
+        chunk = 50_000
+        trained = 0
+        while trained < int(steps):
+            n = min(chunk, int(steps) - trained)
+            model.learn(total_timesteps=n, progress_bar=False, reset_num_timesteps=False)
+            trained += n
+            dist = _walk_distance(model, cmd_vx)
+            print(f"walk checkpoint {trained}: mean distance {dist:.3f}")
+            if dist > best_dist:
+                best_dist = dist
+                model.save(str(best_path))
+        if best_path.is_file():
+            model = PPO.load(str(best_path), env=env, device="cpu")
+    else:
+        model.learn(total_timesteps=int(steps), progress_bar=False, reset_num_timesteps=False)
     model.save(str(out))
     meta = {
         "task": task,

@@ -44,11 +44,11 @@ pip install -e ".[rl]"
 python -m crx_hexapod.play --task crouch
 python -m crx_hexapod.play --task standup
 python -m crx_hexapod.play --task recover --recover-tilt-deg 18
-python -m crx_hexapod.play --task walk --cmd-vx 0.45
-python -m crx_hexapod.eval_skills --episodes 12 --cmd-vx 0.45 --recover-tilt-deg 18
+python -m crx_hexapod.play --task walk --cmd-vx 0.35
+python -m crx_hexapod.eval_skills --episodes 12 --cmd-vx 0.35 --recover-tilt-deg 18
 ```
 
-With Steven's posed mesh on the free physics body: crouch and stand-up 12/12. Walk mean forward distance is about 0.55 m, and the rider stayed on in 12/12 trials. Recovery is 0/12 from 25° tips. The knees in the visible mesh are bent.
+With Steven's posed mesh on the free physics body: crouch and stand-up 12/12. Walk mean forward distance is about 1.07 m, best 1.13 m, and the rider stayed on the deck in 12/12 trials. Every walk trial ended when the platform sank below 0.95 m. Recovery is 0/12 from 25° tips. The knees in the visible mesh are bent.
 
 Regenerate scene XML:
 

@@ -44,7 +44,7 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         residual_scale: float | None = None,
         recover_tilt_deg: float = 22.0,
         standup_duration_s: float = 2.4,
-        walk_freq_hz: float = 1.0,
+        walk_freq_hz: float = 0.8,
         **kwargs: Any,
     ) -> None:
         if task not in TASKS:
@@ -59,7 +59,7 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
                 "stand": 0.12,
                 "standup": 0.18,
                 "recover": 0.22,
-                "walk": 0.24,
+                "walk": 0.10,
             }[task]
         self.residual_scale = float(residual_scale)
         self.recover_tilt_deg = float(recover_tilt_deg)
@@ -110,6 +110,30 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
     def zero_residual(self) -> np.ndarray:
         return np.zeros(N_ACTUATORS, dtype=np.float32)
 
+    def _walk_reference(self) -> np.ndarray:
+        """Tripod gait with roll, pitch, and height feedback so the deck stays level."""
+        ctrl = walk_ctrl(self._phase, self.cmd_vx)
+        z = float(self.data.qpos[2])
+        roll = self._roll()
+        pitch = self._pitch()
+        # Smaller J2 reaches farther down on the inverted legs.
+        height_adj = float(np.clip(0.8 * (1.235 - z), -0.03, 0.20))
+        # Mount Y sign: fl, bl, ml are +Y. Mount X sign: front legs are +X.
+        y_sign = np.array([1.0, -1.0, 1.0, -1.0, 1.0, -1.0])
+        x_sign = np.array([1.0, 1.0, -1.0, -1.0, 0.0, 0.0])
+        for k in range(len(LEG_NAMES)):
+            ctrl[k * 6 + 1] = float(
+                np.clip(
+                    ctrl[k * 6 + 1]
+                    - height_adj
+                    - 1.0 * roll * y_sign[k]
+                    - 0.3 * pitch * x_sign[k],
+                    0.12,
+                    1.05,
+                )
+            )
+        return lock_wrists(ctrl)
+
     def _reference_ctrl(self) -> np.ndarray:
         if self.task == "crouch":
             return CROUCH_CTRL.copy()
@@ -127,7 +151,7 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
                 return lock_wrists(standup_ctrl(prog))
             return lock_wrists(STAND_CTRL.copy())
         if self.task == "walk":
-            return walk_ctrl(self._phase, self.cmd_vx)
+            return self._walk_reference()
         return STAND_CTRL.copy()
 
     def _apply_residual(self, action: np.ndarray) -> np.ndarray:
@@ -414,16 +438,21 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             height_err = abs(z - STAND_SETTLED_Z)
             rider = self._rider_deck_state()
             forward = float(self.data.qpos[0]) - self._walk_x0
-            # Reward distance gained while the rider is still aboard and upright.
+            # Distance and forward speed have to beat a stand-still survival score.
+            # Stance, elbow, and foot-load terms stay in posture_term.
             reward = (
-                6.0 * (forward - self._walk_forward)
+                30.0 * (forward - self._walk_forward)
+                + 8.0 * float(np.clip(vx, -0.2, 0.6))
                 + 0.4 * upright
-                - 0.8 * height_err
+                - 2.0 * (self._roll() ** 2 + self._pitch() ** 2)
+                - 1.4 * height_err
                 + 0.03 * feet.sum()
                 - penalty
                 + posture_term
                 + 0.3 * rider["upright"]
             )
+            if vx < 0.03:
+                reward -= 1.0
             self._walk_forward = forward
             if rider["on_deck"] < 0.5:
                 self._rider_off_steps += 1
