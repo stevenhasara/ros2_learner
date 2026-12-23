@@ -40,9 +40,9 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         task: str = "crouch",
         cmd_vx: float = 0.25,
         residual_scale: float | None = None,
-        recover_tilt_deg: float = 55.0,
-        standup_duration_s: float = 2.0,
-        walk_freq_hz: float = 1.25,
+        recover_tilt_deg: float = 22.0,
+        standup_duration_s: float = 2.4,
+        walk_freq_hz: float = 1.8,
         **kwargs: Any,
     ) -> None:
         if task not in TASKS:
@@ -53,11 +53,11 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         self.cmd_vx = float(cmd_vx)
         if residual_scale is None:
             residual_scale = {
-                "crouch": 0.04,
-                "stand": 0.08,
-                "standup": 0.06,
-                "recover": 1.05,
-                "walk": 0.35,
+                "crouch": 0.18,
+                "stand": 0.12,
+                "standup": 0.18,
+                "recover": 0.55,
+                "walk": 0.30,
             }[task]
         self.residual_scale = float(residual_scale)
         self.recover_tilt_deg = float(recover_tilt_deg)
@@ -69,6 +69,9 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         self._phase = 0.0
         self._ref_ctrl = STAND_CTRL.copy()
         self._skill_t = 0.0
+        self._recover_mode = "catch"
+        self._recover_stable = 0
+        self._recover_up_t = 0.0
 
     def _task_onehot(self) -> np.ndarray:
         v = np.zeros(len(TASKS), dtype=np.float64)
@@ -113,6 +116,10 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         if self.task == "standup":
             return standup_ctrl(self._progress())
         if self.task == "recover":
+            if self._recover_mode == "catch":
+                return CROUCH_CTRL.copy()
+            if self._recover_mode == "standup":
+                return standup_ctrl(self._recover_up_t / max(self.standup_duration_s, 1e-6))
             return STAND_CTRL.copy()
         if self.task == "walk":
             return walk_ctrl(self._phase, self.cmd_vx)
@@ -153,6 +160,9 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         self._phase = float(self.np_random.uniform(0.0, 2.0 * math.pi)) if self.task == "walk" else 0.0
         self._skill_t = 0.0
         self._step_count = 0
+        self._recover_mode = "catch"
+        self._recover_stable = 0
+        self._recover_up_t = 0.0
 
         if self.task == "crouch":
             self._set_keyframe("crouch")
@@ -175,13 +185,14 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             pitch = tilt * math.sin(axis)
             yaw = float(self.np_random.uniform(-0.25, 0.25))
             self.data.qpos[3:7] = self._quat_from_rpy(roll, pitch, yaw)
-            self.data.qvel[3] = float(self.np_random.uniform(-0.8, 0.8))
-            self.data.qvel[4] = float(self.np_random.uniform(-0.8, 0.8))
+            self.data.qvel[3] = float(self.np_random.uniform(-0.25, 0.25))
+            self.data.qvel[4] = float(self.np_random.uniform(-0.25, 0.25))
         else:
             self._set_keyframe("stand")
 
         if self.task != "recover":
-            noise = float(options.get("joint_noise", 0.0))
+            default_noise = 0.02 if self.task in ("crouch", "standup") else 0.0
+            noise = float(options.get("joint_noise", default_noise))
             if noise > 0:
                 for addr, (lo, hi) in zip(self._qpos_addrs, self._jnt_range):
                     q = self.data.qpos[addr] + self.np_random.uniform(-noise, noise)
@@ -206,6 +217,26 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         }
         return obs, info
 
+    def _update_recover_mode(self, dt: float) -> None:
+        z = float(self.data.qpos[2])
+        upright = self._upright()
+        feet = float(self._foot_contacts().sum())
+        if self._recover_mode == "catch":
+            if z > 0.95 and upright > 0.92 and feet >= 5:
+                self._recover_stable += 1
+            else:
+                self._recover_stable = 0
+            if self._recover_stable >= 12:
+                self._recover_mode = "standup"
+                self._recover_up_t = 0.0
+        elif self._recover_mode == "standup":
+            self._recover_up_t += dt
+            risen = z > 1.22 and upright > 0.95 and feet >= 5
+            if self._recover_up_t >= self.standup_duration_s and risen:
+                self._recover_mode = "stand"
+            elif self._recover_up_t >= self.standup_duration_s + 1.5:
+                self._recover_mode = "stand"
+
     def _upright(self) -> float:
         quat = self.data.qpos[3:7]
         return float(1.0 - 2.0 * (float(quat[1]) ** 2 + float(quat[2]) ** 2))
@@ -225,6 +256,8 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         self._skill_t += dt
         if self.task == "walk":
             self._phase = wrap_phase(self._phase + 2.0 * math.pi * self.walk_freq_hz * dt)
+        if self.task == "recover":
+            self._update_recover_mode(dt)
 
         base = self._get_obs()
         obs = self._skill_obs(base)

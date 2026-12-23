@@ -29,8 +29,8 @@ STAND_JOINTS = (0.0, 0.25, 1.8, 1.57, 0.0, 0.0)  # J1..J6, radians
 # Platform center slightly above the settled height so feet drop onto the floor.
 STAND_HEIGHT = 1.32  # m
 # Crouch: more folded hips, still foot-down; actuators can hold this pose.
-CROUCH_JOINTS = (0.0, 0.75, 3.0, 1.57, 0.0, 0.0)
-CROUCH_HEIGHT = 1.01  # m, spawn height; settles near 0.90 m
+CROUCH_JOINTS = (0.0, 0.90, 1.90, 1.57, 0.0, 0.0)
+CROUCH_HEIGHT = 1.15  # m, spawn height; settles near 1.05 m
 
 LEG_NAMES = ("fl", "fr", "bl", "br", "ml", "mr")
 
@@ -248,7 +248,8 @@ def build_xml() -> str:
     <default class="crx5ia">
       <material specular="0.5" shininess="0.25"/>
       <joint axis="0 0 1" armature="0.1" damping="2.0" frictionloss="0.1"/>
-      <position inheritrange="1" kp="400" kv="40" forcerange="-160 160"/>
+      <!-- Higher effort than the 5 kg Menagerie arm: six inverted legs carry the platform. -->
+      <position inheritrange="1" kp="700" kv="45" forcerange="-320 320"/>
       <default class="wrist">
         <joint armature="0.02" damping="2.0" frictionloss="0.02"/>
         <position kp="200" kv="8" forcerange="-40 40"/>

@@ -10,13 +10,13 @@ from crx_hexapod.env import LEG_NAMES, N_ACTUATORS
 
 # Foot-down stand (matches MJCF keyframe "stand").
 STAND_JOINTS = np.array([0.0, 0.25, 1.8, 1.57, 0.0, 0.0], dtype=np.float64)
-# Lower crouch that the 160 N·m hip actuators can hold on the rubber feet.
-CROUCH_JOINTS = np.array([0.0, 0.75, 3.0, 1.57, 0.0, 0.0], dtype=np.float64)
+# Robust crouch: lower than stand, holds on the feet under small joint noise.
+CROUCH_JOINTS = np.array([0.0, 0.90, 1.90, 1.57, 0.0, 0.0], dtype=np.float64)
 
 STAND_HEIGHT = 1.32
-CROUCH_HEIGHT = 1.01  # spawn; settles near 0.90 m
+CROUCH_HEIGHT = 1.15  # spawn; settles near 1.05 m
 STAND_SETTLED_Z = 1.30
-CROUCH_SETTLED_Z = 0.90
+CROUCH_SETTLED_Z = 1.05
 
 # Tripod groups in LEG_NAMES order: fl, fr, bl, br, ml, mr
 TRIPOD_A = (0, 3, 4)  # fl, br, ml
@@ -49,8 +49,8 @@ def walk_ctrl(
     phase: float,
     cmd_vx: float,
     *,
-    lift: float = 0.18,
-    stride: float = 0.34,
+    lift: float = 0.20,
+    stride: float = 0.40,
 ) -> np.ndarray:
     """Tripod gait around the stand pose. phase is radians.
 

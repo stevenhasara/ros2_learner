@@ -15,7 +15,8 @@
     <default class="crx5ia">
       <material specular="0.5" shininess="0.25"/>
       <joint axis="0 0 1" armature="0.1" damping="2.0" frictionloss="0.1"/>
-      <position inheritrange="1" kp="400" kv="40" forcerange="-160 160"/>
+      <!-- Higher effort than the 5 kg Menagerie arm: six inverted legs carry the platform. -->
+      <position inheritrange="1" kp="700" kv="45" forcerange="-320 320"/>
       <default class="wrist">
         <joint armature="0.02" damping="2.0" frictionloss="0.02"/>
         <position kp="200" kv="8" forcerange="-40 40"/>
@@ -598,6 +599,6 @@
 
   <keyframe>
     <key name="stand" qpos="0 0 1.32 1 0 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0" ctrl="0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0"/>
-    <key name="crouch" qpos="0 0 1.01 1 0 0 0 0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0" ctrl="0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0 0 0.75 3 1.57 0 0"/>
+    <key name="crouch" qpos="0 0 1.15 1 0 0 0 0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0" ctrl="0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0 0 0.9 1.9 1.57 0 0"/>
   </keyframe>
 </mujoco>

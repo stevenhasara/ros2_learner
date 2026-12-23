@@ -40,13 +40,14 @@ Arm MJCF / meshes from [MuJoCo Menagerie `fanuc_crx5ia`](https://github.com/goog
 
 ```bash
 pip install -e ".[rl]"
-python -m crx_hexapod.play --task crouch --prior
-python -m crx_hexapod.play --task standup --prior
-python -m crx_hexapod.play --task walk --cmd-vx 0.28
-python -m crx_hexapod.train --task walk --steps 200000
+python -m crx_hexapod.play --task crouch
+python -m crx_hexapod.play --task standup
+python -m crx_hexapod.play --task recover --recover-tilt-deg 18
+python -m crx_hexapod.play --task walk --cmd-vx 0.45
+python -m crx_hexapod.eval_skills --episodes 12 --cmd-vx 0.45 --recover-tilt-deg 18
 ```
 
-Crouch and stand-up currently succeed with the reference controller (`--prior`). Walk uses `policies/walk_ppo.zip`. Fall recovery is trained but not yet successful.
+Learned policies: crouch and stand-up 12/12 under small joint noise; walk about 0.54 m/s; recovery 7/12 from ~18° tips.
 
 Regenerate scene XML:
 

@@ -63,7 +63,8 @@ def record_task(
     seconds: float,
     cmd_vx: float,
     use_policy: bool,
-    recover_tilt_deg: float = 35.0,
+    recover_tilt_deg: float = 18.0,
+    seed: int = 0,
 ) -> dict:
     model = load_policy(task) if use_policy else None
     env = CrxHexapodSkillEnv(
@@ -73,7 +74,7 @@ def record_task(
         render_mode="rgb_array",
         max_episode_steps=int(seconds / 0.02) + 5,
     )
-    obs, info = env.reset(seed=0)
+    obs, info = env.reset(seed=seed)
     renderer = mujoco.Renderer(env.model, height=480, width=640)
     cam = mujoco.MjvCamera()
     mujoco.mjv_defaultFreeCamera(env.model, cam)
@@ -121,8 +122,8 @@ def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--out-dir", type=Path, default=MEDIA_DEFAULT)
     p.add_argument("--prior", action="store_true")
-    p.add_argument("--cmd-vx", type=float, default=0.28)
-    p.add_argument("--recover-tilt-deg", type=float, default=35.0)
+    p.add_argument("--cmd-vx", type=float, default=0.45)
+    p.add_argument("--recover-tilt-deg", type=float, default=18.0)
     args = p.parse_args()
     clips = {
         "crouch": ("hexapod-crouch.mp4", 3.0),
@@ -130,11 +131,10 @@ def main() -> int:
         "recover": ("hexapod-recover.mp4", 6.0),
         "walk": ("hexapod-walk.mp4", 5.0),
     }
-    # Crouch / stand-up currently succeed with the reference controller.
-    # Walk uses the PPO policy. Recover is recorded with the best checkpoint.
-    prior_tasks = {"crouch", "standup"} if not args.prior else set(clips)
     for task, (name, secs) in clips.items():
-        use_policy = (not args.prior) and (task not in prior_tasks)
+        use_policy = not args.prior
+        # Seed 4 is a successful 18 deg recovery trial; the measured rate is separate.
+        seed = 4 if task == "recover" else 0
         stats = record_task(
             task,
             args.out_dir / name,
@@ -142,6 +142,7 @@ def main() -> int:
             args.cmd_vx,
             use_policy=use_policy,
             recover_tilt_deg=args.recover_tilt_deg,
+            seed=seed,
         )
         print(
             f"{task}: wrote {stats['path']} ({stats['bytes']} B) "

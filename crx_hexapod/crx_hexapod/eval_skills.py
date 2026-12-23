@@ -55,21 +55,32 @@ def run_episode(env: CrxHexapodSkillEnv, model, seed: int) -> dict:
 
 def success(task: str, ep: dict) -> bool:
     if task == "crouch":
-        return ep["z_end"] < 1.08 and ep["z_end"] > 0.70 and ep["feet_end"] >= 4 and ep["upright_end"] > 0.85 and ep["nf_max"] == 0
+        return ep["z_end"] < 1.18 and ep["z_end"] > 0.92 and ep["feet_end"] >= 5 and ep["upright_end"] > 0.9 and ep["nf_max"] == 0
     if task == "standup":
-        return ep["z_end"] > 1.18 and ep["feet_end"] >= 4 and ep["upright_end"] > 0.85
+        return ep["z_end"] > 1.20 and ep["feet_end"] >= 5 and ep["upright_end"] > 0.9
     if task == "stand":
         return ep["z_end"] > 1.18 and ep["feet_end"] >= 4 and ep["upright_end"] > 0.9
     if task == "recover":
-        return ep["z_end"] > 1.12 and ep["feet_end"] >= 4 and ep["upright_end"] > 0.85
+        return ep["z_end"] > 1.18 and ep["feet_end"] >= 5 and ep["upright_end"] > 0.9 and ep["nf_max"] == 0
     if task == "walk":
-        return (not ep["fell"]) and ep["vx_mean"] > 0.05 and ep["upright_end"] > 0.7
+        return (not ep["fell"]) and ep["vx_mean"] > 0.12 and ep["upright_end"] > 0.75
     return False
 
 
-def evaluate(task: str, episodes: int = 8, use_policy: bool = True, cmd_vx: float = 0.30) -> dict:
+def evaluate(
+    task: str,
+    episodes: int = 12,
+    use_policy: bool = True,
+    cmd_vx: float = 0.40,
+    recover_tilt_deg: float = 25.0,
+) -> dict:
     model = load_policy(task) if use_policy else None
-    env = CrxHexapodSkillEnv(task=task, cmd_vx=cmd_vx, max_episode_steps=300)
+    env = CrxHexapodSkillEnv(
+        task=task,
+        cmd_vx=cmd_vx,
+        recover_tilt_deg=recover_tilt_deg,
+        max_episode_steps=500,
+    )
     rows = [run_episode(env, model, seed=i) for i in range(episodes)]
     env.close()
     succ = [success(task, r) for r in rows]
@@ -80,7 +91,9 @@ def evaluate(task: str, episodes: int = 8, use_policy: bool = True, cmd_vx: floa
         "success_rate": float(np.mean(succ)),
         "vx_mean": float(np.mean([r["vx_mean"] for r in rows])),
         "z_end_mean": float(np.mean([r["z_end"] for r in rows])),
+        "feet_end_mean": float(np.mean([r["feet_end"] for r in rows])),
         "return_mean": float(np.mean([r["return"] for r in rows])),
+        "successes": int(np.sum(succ)),
     }
     return summary
 
@@ -88,16 +101,23 @@ def evaluate(task: str, episodes: int = 8, use_policy: bool = True, cmd_vx: floa
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--task", default="all")
-    p.add_argument("--episodes", type=int, default=8)
+    p.add_argument("--episodes", type=int, default=12)
     p.add_argument("--prior", action="store_true", help="evaluate zero-residual prior only")
-    p.add_argument("--cmd-vx", type=float, default=0.30)
+    p.add_argument("--cmd-vx", type=float, default=0.40)
+    p.add_argument("--recover-tilt-deg", type=float, default=25.0)
     args = p.parse_args()
     tasks = ["crouch", "standup", "recover", "walk"] if args.task == "all" else [args.task]
     for task in tasks:
-        s = evaluate(task, episodes=args.episodes, use_policy=not args.prior, cmd_vx=args.cmd_vx)
+        s = evaluate(
+            task,
+            episodes=args.episodes,
+            use_policy=not args.prior,
+            cmd_vx=args.cmd_vx,
+            recover_tilt_deg=args.recover_tilt_deg,
+        )
         print(
-            f"{s['task']}: policy={s['policy']} success={s['success_rate']:.2f} "
-            f"vx={s['vx_mean']:.3f} z_end={s['z_end_mean']:.3f} return={s['return_mean']:.1f}"
+            f"{s['task']}: policy={s['policy']} success={s['successes']}/{s['episodes']} "
+            f"vx={s['vx_mean']:.3f} z_end={s['z_end_mean']:.3f} feet={s['feet_end_mean']:.1f}"
         )
     return 0
 
