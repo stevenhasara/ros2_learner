@@ -82,6 +82,15 @@ class CrxHexapodEnv(gym.Env):
         self._foot_geom_ids = [
             self.model.geom(f"{leg}_foot_sphere").id for leg in LEG_NAMES
         ]
+        self._foot_post_ids = [
+            self.model.geom(f"{leg}_foot_post").id for leg in LEG_NAMES
+        ]
+        self._j1_addrs = [
+            self.model.jnt_qposadr[self.model.joint(f"{leg}_J1").id] for leg in LEG_NAMES
+        ]
+        self._j3_addrs = [
+            self.model.jnt_qposadr[self.model.joint(f"{leg}_J3").id] for leg in LEG_NAMES
+        ]
         self._build_contact_sets()
         self._stand_height = (
             float(self.model.key_qpos[0, 2]) if self.model.nkey > 0 else 1.30
@@ -106,6 +115,11 @@ class CrxHexapodEnv(gym.Env):
         self.w_leg_leg = 0.5
         self.w_nonfoot_floor = 0.5
         self.w_robot_platform = 0.5
+        # Outward shoulder is J1 = 0 after each mount yaw. Reward the mean J1
+        # while it stays inside ±30°. J3 is the elbow; penalize angles above 170°.
+        self.outward_shoulder = 0.0
+        self.shoulder_band = float(np.deg2rad(30.0))
+        self.elbow_limit = float(np.deg2rad(170.0))
 
         # Apply stand keyframe defaults.
         if self.model.nkey > 0:
@@ -159,6 +173,70 @@ class CrxHexapodEnv(gym.Env):
         mid = 0.5 * (lo + hi)
         half = 0.5 * (hi - lo)
         return mid + a * half
+
+    def foot_normal_forces(self) -> np.ndarray:
+        """Normal contact force (N) on each foot sphere or post against the floor."""
+        forces = np.zeros(N_LEGS, dtype=np.float64)
+        sphere = {gid: i for i, gid in enumerate(self._foot_geom_ids)}
+        post = {gid: i for i, gid in enumerate(self._foot_post_ids)}
+        wrench = np.zeros(6, dtype=np.float64)
+        for i in range(self.data.ncon):
+            contact = self.data.contact[i]
+            g1, g2 = int(contact.geom1), int(contact.geom2)
+            if self._floor_geom not in (g1, g2):
+                continue
+            other = g2 if g1 == self._floor_geom else g1
+            leg = sphere.get(other, post.get(other))
+            if leg is None:
+                continue
+            mujoco.mj_contactForce(self.model, self.data, i, wrench)
+            forces[leg] += abs(float(wrench[0]))
+        return forces
+
+    def posture_terms(self) -> dict[str, float]:
+        """Shoulder-band reward, elbow penalty, and even six-foot load reward."""
+        j1 = np.array([self.data.qpos[a] for a in self._j1_addrs], dtype=np.float64)
+        j3 = np.array([self.data.qpos[a] for a in self._j3_addrs], dtype=np.float64)
+        mean_shoulder = float(np.mean(j1))
+        shoulder_err = abs(mean_shoulder - self.outward_shoulder)
+        # Full reward inside the band; falls off outside it.
+        if shoulder_err <= self.shoulder_band:
+            reward_shoulder = 0.25
+        else:
+            reward_shoulder = 0.25 - 0.8 * (shoulder_err - self.shoulder_band)
+        # Also keep each shoulder near the outward pose, so opposite errors cannot cancel.
+        reward_shoulder -= 0.15 * float(np.mean(np.maximum(np.abs(j1 - self.outward_shoulder) - self.shoulder_band, 0.0)))
+
+        elbow_excess = np.maximum(j3 - self.elbow_limit, 0.0)
+        # About 0.14 reward per degree a joint sits above 170°.
+        penalty_elbow = 8.0 * float(np.sum(elbow_excess))
+
+        forces = self.foot_normal_forces()
+        mean_force = float(np.mean(forces))
+        if mean_force > 1.0:
+            spread = float(np.std(forces) / mean_force)
+            # Middle feet are indices 4 and 5 (ml, mr). They must carry load.
+            mid = forces[4:6]
+            mid_share = float(np.min(mid) / mean_force)
+            reward_load = 0.30 * float(np.clip(1.0 - spread, 0.0, 1.0))
+            reward_load += 0.15 * float(np.clip(mid_share, 0.0, 1.0))
+            if float(np.min(forces)) < 0.25 * mean_force:
+                reward_load -= 0.25
+        else:
+            spread = 1.0
+            mid_share = 0.0
+            reward_load = -0.20
+
+        return {
+            "mean_shoulder": mean_shoulder,
+            "reward_shoulder": float(reward_shoulder),
+            "max_j3": float(np.max(j3)),
+            "penalty_elbow": float(penalty_elbow),
+            "reward_load": float(reward_load),
+            "foot_force_spread": float(spread),
+            "middle_foot_share": float(mid_share),
+            "foot_forces": forces,
+        }
 
     def _foot_contacts(self) -> np.ndarray:
         flags = np.zeros(N_LEGS, dtype=np.float64)
@@ -295,7 +373,16 @@ class CrxHexapodEnv(gym.Env):
             + contacts["penalty_nonfoot_floor"]
             + contacts["penalty_robot_platform"]
         )
-        reward = float(reward_upright + reward_height + reward_feet - penalty)
+        posture = self.posture_terms()
+        reward = float(
+            reward_upright
+            + reward_height
+            + reward_feet
+            + posture["reward_shoulder"]
+            + posture["reward_load"]
+            - posture["penalty_elbow"]
+            - penalty
+        )
 
         terminated = bool(z < 0.35 or not np.isfinite(obs).all())
         truncated = self._step_count >= self.max_episode_steps
@@ -306,6 +393,12 @@ class CrxHexapodEnv(gym.Env):
             "reward_upright": reward_upright,
             "reward_height": reward_height,
             "reward_feet": reward_feet,
+            "mean_shoulder": posture["mean_shoulder"],
+            "reward_shoulder": posture["reward_shoulder"],
+            "max_j3": posture["max_j3"],
+            "penalty_elbow": posture["penalty_elbow"],
+            "reward_load": posture["reward_load"],
+            "foot_forces": posture["foot_forces"].copy(),
             **contacts,
         }
         return obs, reward, terminated, truncated, info

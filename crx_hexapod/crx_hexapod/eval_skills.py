@@ -58,7 +58,7 @@ def run_episode(env: CrxHexapodSkillEnv, model, seed: int) -> dict:
 
 def success(task: str, ep: dict) -> bool:
     if task == "crouch":
-        return ep["z_end"] < 1.18 and ep["z_end"] > 0.92 and ep["feet_end"] >= 5 and ep["upright_end"] > 0.9 and ep["nf_max"] == 0
+        return ep["z_end"] < 1.20 and ep["z_end"] > 0.95 and ep["feet_end"] >= 5 and ep["upright_end"] > 0.9 and ep["nf_max"] == 0
     if task == "standup":
         return ep["z_end"] > 1.20 and ep["feet_end"] >= 5 and ep["upright_end"] > 0.9
     if task == "stand":
@@ -72,7 +72,13 @@ def success(task: str, ep: dict) -> bool:
             and ep.get("nf_end", ep["nf_max"]) == 0
         )
     if task == "walk":
-        return (not ep["fell"]) and ep["vx_mean"] > 0.12 and ep["upright_end"] > 0.75
+        return (
+            ep["steps"] >= 400
+            and ep["z_end"] > 1.10
+            and ep["feet_end"] >= 4
+            and ep["vx_mean"] > 0.12
+            and ep["upright_end"] > 0.75
+        )
     return False
 
 

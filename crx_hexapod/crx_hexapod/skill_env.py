@@ -44,7 +44,7 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         residual_scale: float | None = None,
         recover_tilt_deg: float = 22.0,
         standup_duration_s: float = 2.4,
-        walk_freq_hz: float = 1.8,
+        walk_freq_hz: float = 1.2,
         **kwargs: Any,
     ) -> None:
         if task not in TASKS:
@@ -283,6 +283,12 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             + contacts["penalty_nonfoot_floor"]
             + contacts["penalty_robot_platform"]
         )
+        posture = self.posture_terms()
+        posture_term = (
+            posture["reward_shoulder"]
+            + posture["reward_load"]
+            - posture["penalty_elbow"]
+        )
 
         act = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
         act_pen = 0.04 * float(np.mean(act * act))
@@ -290,22 +296,26 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         if self.task == "crouch":
             height_err = abs(z - CROUCH_SETTLED_Z)
             reward = upright - 1.2 * height_err + 0.06 * feet.sum() - penalty - act_pen
+            reward += posture_term
             reward -= 0.05 * (vx * vx + vy * vy)
             terminated = bool(z < 0.45 or upright < 0.4 or not np.isfinite(obs).all())
         elif self.task == "stand":
             height_err = abs(z - STAND_SETTLED_Z)
             reward = upright - 1.0 * height_err + 0.05 * feet.sum() - penalty - act_pen
+            reward += posture_term
             terminated = bool(z < 0.55 or upright < 0.4 or not np.isfinite(obs).all())
         elif self.task == "standup":
             target_z = (1.0 - self._progress()) * CROUCH_SETTLED_Z + self._progress() * STAND_SETTLED_Z
             height_err = abs(z - target_z)
             reward = upright - 1.0 * height_err + 0.05 * feet.sum() - penalty - act_pen
+            reward += posture_term
             reward += 0.4 * np.clip((z - CROUCH_SETTLED_Z) / (STAND_SETTLED_Z - CROUCH_SETTLED_Z), 0, 1)
             terminated = bool(z < 0.40 or upright < 0.35 or not np.isfinite(obs).all())
         elif self.task == "recover":
             # Do not terminate on a fall; reward getting back to stand.
             height_term = np.clip(z / STAND_SETTLED_Z, 0.0, 1.2)
             reward = 1.4 * upright + 0.8 * height_term + 0.08 * feet.sum() - penalty
+            reward += posture_term
             if upright > 0.9 and z > 1.15 and feet.sum() >= 4:
                 reward += 0.6
             terminated = bool(not np.isfinite(obs).all())
@@ -313,15 +323,16 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             height_err = abs(z - STAND_SETTLED_Z)
             track = math.exp(-((vx - self.cmd_vx) ** 2) / 0.08)
             reward = (
-                1.6 * vx
+                1.2 * vx
                 + 0.8 * track
-                + 0.7 * upright
-                - 0.6 * height_err
-                + 0.04 * feet.sum()
+                + 0.9 * upright
+                - 2.0 * height_err
+                + 0.06 * feet.sum()
                 - 0.15 * abs(vy)
                 - penalty
+                + posture_term
             )
-            terminated = bool(z < 0.55 or upright < 0.35 or not np.isfinite(obs).all())
+            terminated = bool(z < 0.95 or upright < 0.55 or not np.isfinite(obs).all())
 
         truncated = self._step_count >= self.max_episode_steps
         info = {
@@ -332,6 +343,9 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             "vy": vy,
             "task": self.task,
             "cmd_vx": self.cmd_vx,
+            "mean_shoulder": posture["mean_shoulder"],
+            "max_j3": posture["max_j3"],
+            "foot_forces": posture["foot_forces"].copy(),
             **contacts,
         }
         return obs, float(reward), terminated, truncated, info

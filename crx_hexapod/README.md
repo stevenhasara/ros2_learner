@@ -26,10 +26,11 @@ obs, info = env.reset()
 
 | Item | Value |
 |------|--------|
-| Platform | **0.95 × 0.65 × 0.04 m** (chair-sized plate) |
-| Legs | 4 corners + 2 mid-side (long sides), inverted |
+| Platform | **0.95 × 0.65 × 0.04 m**, **66.7 kg** (6061 aluminum plate) |
+| Rider | Top site `rider_attach`; **80 kg** placeholder body, not a rider mesh |
+| Legs | 4 corners + 2 mid-side, inverted and yawed so J1 = 0 points each shoulder outward |
 | Foot | 2 in (0.0508 m) post + 6 in Ø half-sphere intent (r = 0.0762 m sphere collision) |
-| Stand | Folded pose so the platform rests on the six rubber feet (not elbows) |
+| Stand | Outward splay on the six rubber feet; J3 elbow held below 170° |
 | DOF | 6 legs × 6 joints = 36 |
 
 ## Sources
@@ -47,7 +48,7 @@ python -m crx_hexapod.play --task walk --cmd-vx 0.45
 python -m crx_hexapod.eval_skills --episodes 12 --cmd-vx 0.45 --recover-tilt-deg 18
 ```
 
-Learned policies: crouch and stand-up 12/12 under small joint noise; walk about 0.54 m/s; recovery 7/12 from ~18° tips.
+On the outward stand with the 66.7 kg plate and 80 kg rider placeholder: crouch and stand-up 12/12. Walk does not yet hold stand height for a full episode. Recovery was left unchanged and is 0/12 from 25° tips on this heavier model.
 
 Regenerate scene XML:
 

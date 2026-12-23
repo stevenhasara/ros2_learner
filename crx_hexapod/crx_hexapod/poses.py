@@ -8,15 +8,23 @@ import numpy as np
 
 from crx_hexapod.env import LEG_NAMES, N_ACTUATORS
 
-# Foot-down stand (matches MJCF keyframe "stand").
-STAND_JOINTS = np.array([0.0, 0.25, 1.8, 1.57, 0.0, 0.0], dtype=np.float64)
-# Robust crouch: lower than stand, holds on the feet under small joint noise.
-CROUCH_JOINTS = np.array([0.0, 0.90, 1.90, 1.57, 0.0, 0.0], dtype=np.float64)
+# Outward foot-down stand (matches MJCF keyframe "stand").
+# J1 = 0 is the outward shoulder: each mount is yawed so the arm points away
+# from the platform center. J2/J3 splay the elbows and feet outside the mounts.
+# J3 is the elbow; this pose holds it near 125°, below the 170° penalty.
+STAND_JOINTS = np.array([0.0, 0.55, 2.1, 1.57, 0.0, 0.0], dtype=np.float64)
+# Crouch: lower than stand, J1 still outward, holds on the feet under the heavier deck.
+CROUCH_JOINTS = np.array([0.0, 0.80, 2.15, 1.57, 0.0, 0.0], dtype=np.float64)
 
-STAND_HEIGHT = 1.32
-CROUCH_HEIGHT = 1.15  # spawn; settles near 1.05 m
-STAND_SETTLED_Z = 1.30
-CROUCH_SETTLED_Z = 1.05
+STAND_HEIGHT = 1.28
+CROUCH_HEIGHT = 1.16  # spawn; settles near 1.12 m
+STAND_SETTLED_Z = 1.24
+CROUCH_SETTLED_Z = 1.12
+
+# Shoulder / elbow limits used by the reward.
+OUTWARD_SHOULDER = 0.0  # rad, J1
+SHOULDER_BAND = math.radians(30.0)
+ELBOW_LIMIT = math.radians(170.0)  # J3
 
 # Tripod groups in LEG_NAMES order: fl, fr, bl, br, ml, mr
 TRIPOD_A = (0, 3, 4)  # fl, br, ml
@@ -73,8 +81,8 @@ def walk_ctrl(
     phase: float,
     cmd_vx: float,
     *,
-    lift: float = 0.20,
-    stride: float = 0.40,
+    lift: float = 0.10,
+    stride: float = 0.18,
 ) -> np.ndarray:
     """Tripod gait around the stand pose. phase is radians.
 

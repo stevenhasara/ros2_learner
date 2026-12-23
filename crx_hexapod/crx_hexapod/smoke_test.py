@@ -32,6 +32,7 @@ def main() -> int:
 
     # Hold the stand pose so the platform settles onto the six rubber feet.
     settle_info = info
+    force_samples = []
     for t in range(80):
         action = stand_action + env.np_random.uniform(-0.02, 0.02, size=stand_action.shape).astype(
             np.float32
@@ -44,6 +45,23 @@ def main() -> int:
         max_z = max(max_z, z)
         max_feet = max(max_feet, int(settle_info["foot_contacts"].sum()))
         max_nf = max(max_nf, float(settle_info["n_nonfoot_floor"]))
+        if t >= 40:
+            force_samples.append(np.asarray(settle_info["foot_forces"], dtype=np.float64))
+
+    mean_forces = np.mean(force_samples, axis=0) if force_samples else np.zeros(6)
+    print(
+        "mean foot force N: "
+        + ", ".join(
+            f"{name}={force:.1f}"
+            for name, force in zip(("fl", "fr", "bl", "br", "ml", "mr"), mean_forces)
+        )
+    )
+    print(
+        "mean shoulder J1={:.3f} rad, max J3={:.1f} deg".format(
+            float(settle_info.get("mean_shoulder", 0.0)),
+            float(np.rad2deg(settle_info.get("max_j3", 0.0))),
+        )
+    )
 
     print(
         "settle feet={:.0f} z={:.3f} n_nonfoot_floor={} n_leg_leg={} n_robot_platform={}".format(
@@ -74,10 +92,13 @@ def main() -> int:
     print(f"platform_z range=[{min_z:.3f}, {max_z:.3f}]")
     print(f"render frame shape={None if frame is None else frame.shape}")
 
+    middle_loaded = bool(mean_forces[4] > 50.0 and mean_forces[5] > 50.0)
     settle_ok = (
         float(settle_info["foot_contacts"].sum()) >= 6
         and float(settle_info["n_nonfoot_floor"]) == 0
         and float(settle_info["platform_height"]) > 0.9
+        and middle_loaded
+        and float(np.min(mean_forces)) > 50.0
     )
     ok = (
         nan_steps == 0
