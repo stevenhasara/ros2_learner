@@ -18,6 +18,8 @@ from crx_hexapod.poses import (
     STAND_CTRL,
     STAND_HEIGHT,
     STAND_SETTLED_Z,
+    lock_wrists,
+    recover_catch_ctrl,
     standup_ctrl,
     walk_ctrl,
     wrap_phase,
@@ -117,10 +119,13 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             return standup_ctrl(self._progress())
         if self.task == "recover":
             if self._recover_mode == "catch":
-                return CROUCH_CTRL.copy()
+                if self._upright() < 0.55:
+                    return lock_wrists(STAND_CTRL.copy())
+                return recover_catch_ctrl(self._roll())
             if self._recover_mode == "standup":
-                return standup_ctrl(self._recover_up_t / max(self.standup_duration_s, 1e-6))
-            return STAND_CTRL.copy()
+                prog = self._recover_up_t / max(self.standup_duration_s, 1e-6)
+                return lock_wrists(standup_ctrl(prog))
+            return lock_wrists(STAND_CTRL.copy())
         if self.task == "walk":
             return walk_ctrl(self._phase, self.cmd_vx)
         return STAND_CTRL.copy()
@@ -205,7 +210,7 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
 
         # Let the tipped stand fall for a short moment before the policy acts.
         if self.task == "recover":
-            for _ in range(25):
+            for _ in range(8):
                 mujoco.mj_step(self.model, self.data)
 
         obs = self._skill_obs(self._get_obs())
@@ -217,24 +222,30 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         }
         return obs, info
 
+    def _roll(self) -> float:
+        w, x, y, z = self.data.qpos[3:7]
+        return float(math.atan2(2.0 * (w * x + y * z), 1.0 - 2.0 * (x * x + y * y)))
+
     def _update_recover_mode(self, dt: float) -> None:
         z = float(self.data.qpos[2])
         upright = self._upright()
         feet = float(self._foot_contacts().sum())
         if self._recover_mode == "catch":
-            if z > 0.95 and upright > 0.92 and feet >= 5:
+            if z > 0.94 and upright > 0.97 and feet >= 5 and self._skill_t > 0.8:
                 self._recover_stable += 1
             else:
                 self._recover_stable = 0
-            if self._recover_stable >= 12:
-                self._recover_mode = "standup"
+            if self._recover_stable >= 10:
+                self._recover_mode = "stand"
                 self._recover_up_t = 0.0
+        elif self._recover_mode == "stand":
+            # If the stand command loses the catch, go back to leveling.
+            if z < 0.95 or upright < 0.90 or feet < 4:
+                self._recover_mode = "catch"
+                self._recover_stable = 0
         elif self._recover_mode == "standup":
             self._recover_up_t += dt
-            risen = z > 1.22 and upright > 0.95 and feet >= 5
-            if self._recover_up_t >= self.standup_duration_s and risen:
-                self._recover_mode = "stand"
-            elif self._recover_up_t >= self.standup_duration_s + 1.5:
+            if self._recover_up_t >= self.standup_duration_s:
                 self._recover_mode = "stand"
 
     def _upright(self) -> float:

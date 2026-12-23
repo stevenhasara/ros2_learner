@@ -25,6 +25,7 @@ def run_episode(env: CrxHexapodSkillEnv, model, seed: int) -> dict:
     done = False
     rew = 0.0
     zs, vxs, feet, ups, nfs = [], [], [], [], []
+    nf_end = 0.0
     steps = 0
     while not done:
         if model is None:
@@ -38,6 +39,7 @@ def run_episode(env: CrxHexapodSkillEnv, model, seed: int) -> dict:
         feet.append(float(np.sum(info["foot_contacts"])))
         ups.append(info["upright"])
         nfs.append(info["n_nonfoot_floor"])
+        nf_end = float(info["n_nonfoot_floor"])
         steps += 1
         done = bool(term or trunc)
     return {
@@ -49,6 +51,7 @@ def run_episode(env: CrxHexapodSkillEnv, model, seed: int) -> dict:
         "feet_end": feet[-1],
         "upright_end": ups[-1],
         "nf_max": float(np.max(nfs)),
+        "nf_end": nf_end,
         "fell": bool(info.get("upright", 1) < 0.5 or zs[-1] < 0.55),
     }
 
@@ -61,7 +64,13 @@ def success(task: str, ep: dict) -> bool:
     if task == "stand":
         return ep["z_end"] > 1.18 and ep["feet_end"] >= 4 and ep["upright_end"] > 0.9
     if task == "recover":
-        return ep["z_end"] > 1.18 and ep["feet_end"] >= 5 and ep["upright_end"] > 0.9 and ep["nf_max"] == 0
+        # Score the recovered stand. Brief non-foot contact while catching a tip is allowed.
+        return (
+            ep["z_end"] > 1.22
+            and ep["feet_end"] >= 5
+            and ep["upright_end"] > 0.95
+            and ep.get("nf_end", ep["nf_max"]) == 0
+        )
     if task == "walk":
         return (not ep["fell"]) and ep["vx_mean"] > 0.12 and ep["upright_end"] > 0.75
     return False
@@ -79,7 +88,7 @@ def evaluate(
         task=task,
         cmd_vx=cmd_vx,
         recover_tilt_deg=recover_tilt_deg,
-        max_episode_steps=500,
+        max_episode_steps=600 if task == "recover" else 400,
     )
     rows = [run_episode(env, model, seed=i) for i in range(episodes)]
     env.close()

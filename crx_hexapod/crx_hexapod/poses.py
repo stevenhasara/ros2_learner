@@ -34,6 +34,30 @@ def tile_pose(joints6: np.ndarray) -> np.ndarray:
 STAND_CTRL = tile_pose(STAND_JOINTS)
 CROUCH_CTRL = tile_pose(CROUCH_JOINTS)
 
+# Platform-frame mount Y, used by the roll catch.
+_MOUNT_Y = np.array([0.245, -0.245, 0.245, -0.245, 0.245, -0.245], dtype=np.float64)
+
+
+def lock_wrists(ctrl: np.ndarray) -> np.ndarray:
+    out = np.asarray(ctrl, dtype=np.float64).copy()
+    for i in range(len(LEG_NAMES)):
+        out[i * 6 + 3] = STAND_JOINTS[3]
+        out[i * 6 + 4] = 0.0
+        out[i * 6 + 5] = 0.0
+    return out
+
+
+def recover_catch_ctrl(roll: float, gain: float | None = None) -> np.ndarray:
+    """Crouch with wrists locked foot-down, lengthening the downhill side."""
+    if gain is None:
+        gain = 2.8 if abs(float(roll)) > 0.28 else 1.8
+    ctrl = CROUCH_CTRL.copy()
+    for i, my in enumerate(_MOUNT_Y):
+        adj = gain * float(roll) * float(np.sign(my))
+        ctrl[i * 6 + 1] = float(np.clip(CROUCH_JOINTS[1] + adj, 0.2, 1.4))
+        ctrl[i * 6 + 2] = float(np.clip(CROUCH_JOINTS[2] - 0.3 * adj, 1.4, 2.6))
+    return lock_wrists(ctrl)
+
 
 def smoothstep(x: float) -> float:
     x = float(np.clip(x, 0.0, 1.0))

@@ -123,7 +123,7 @@ def main() -> int:
     p.add_argument("--out-dir", type=Path, default=MEDIA_DEFAULT)
     p.add_argument("--prior", action="store_true")
     p.add_argument("--cmd-vx", type=float, default=0.45)
-    p.add_argument("--recover-tilt-deg", type=float, default=18.0)
+    p.add_argument("--recover-tilt-deg", type=float, default=25.0)
     args = p.parse_args()
     clips = {
         "crouch": ("hexapod-crouch.mp4", 3.0),
@@ -133,8 +133,8 @@ def main() -> int:
     }
     for task, (name, secs) in clips.items():
         use_policy = not args.prior
-        # Seed 4 is a successful 18 deg recovery trial; the measured rate is separate.
-        seed = 4 if task == "recover" else 0
+        # Seed 0 is one successful 25 deg recovery; the measured rate is separate.
+        seed = 0
         stats = record_task(
             task,
             args.out_dir / name,
