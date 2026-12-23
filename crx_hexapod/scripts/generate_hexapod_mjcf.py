@@ -17,8 +17,14 @@ PLATFORM_THICKNESS = 0.04  # m
 # Solid 6061 aluminum plate: 0.95 * 0.65 * 0.04 * 2700 kg/m^3 ≈ 66.7 kg.
 PLATFORM_DENSITY = 2700.0  # kg/m^3
 PLATFORM_MASS = PLATFORM_LENGTH * PLATFORM_WIDTH * PLATFORM_THICKNESS * PLATFORM_DENSITY
-# Placeholder rider mass on the top attach site. Not a rider mesh.
-RIDER_PLACEHOLDER_MASS = 80.0  # kg
+# Rider mesh is a Y-up T-pose, native height 0.908912 m. Scale to 1.75 m.
+# Mass stays the 80 kg placeholder: the native mesh scale is not a measured body.
+RIDER_MASS = 80.0  # kg
+RIDER_NATIVE_HEIGHT = 0.908912  # m
+RIDER_HEIGHT = 1.75  # m
+RIDER_SCALE = RIDER_HEIGHT / RIDER_NATIVE_HEIGHT
+# MuJoCo is Z-up. +90 deg about X maps mesh Y to world Z.
+RIDER_MESH_QUAT = "0.70710678 0.70710678 0 0"
 
 # Mount inset from outer edges so bases clear the rim.
 MOUNT_INSET = 0.08  # m
@@ -213,10 +219,16 @@ def build_xml() -> str:
     ixx = (1.0 / 12.0) * m_plat * (PLATFORM_WIDTH**2 + PLATFORM_THICKNESS**2)
     iyy = (1.0 / 12.0) * m_plat * (PLATFORM_LENGTH**2 + PLATFORM_THICKNESS**2)
     izz = (1.0 / 12.0) * m_plat * (PLATFORM_LENGTH**2 + PLATFORM_WIDTH**2)
-    # Placeholder box sits on the top face. Inertia of a small 0.24 m cube is enough
-    # for the 80 kg point-mass stand check; it is not a rider model.
-    rider_half = 0.12
-    rider_i = (1.0 / 6.0) * RIDER_PLACEHOLDER_MASS * (2.0 * rider_half) ** 2
+    # Free rider, feet on the deck. Not welded: it can tip if the platform tilts.
+    rider_com_z = 0.55 * RIDER_HEIGHT
+    rider_radius = 0.16
+    rider_ixx = (RIDER_MASS / 12.0) * (3.0 * rider_radius**2 + RIDER_HEIGHT**2)
+    rider_izz = 0.5 * RIDER_MASS * rider_radius**2
+    # Foot centers from the source mesh, after Y-up to Z-up and the height scale.
+    foot_scale = RIDER_SCALE
+    left_foot = (-0.128806 * foot_scale, -0.031006 * foot_scale, 0.020)
+    right_foot = (0.124537 * foot_scale, -0.028709 * foot_scale, 0.020)
+    hat_z = RIDER_HEIGHT - 0.02
 
     mesh_assets = "\n".join(f'    <mesh file="{name}.obj"/>' for name in VISUAL_MESHES)
     coll_assets = "\n".join(
@@ -240,10 +252,14 @@ def build_xml() -> str:
     joint_pose = " ".join(f"{v:.6g}" for v in STAND_JOINTS)
     qpos_joints = " ".join(joint_pose for _ in LEG_NAMES)
     ctrl = qpos_joints
-    qpos = f"0 0 {STAND_HEIGHT} 1 0 0 0 {qpos_joints}"
+    # Rider freejoint is world-frame and sits after the platform freejoint.
+    # Rider is a top-level free body, so its qpos follows the platform and leg joints.
+    stand_rider = f"0 0 {STAND_HEIGHT + hz:.6g} 1 0 0 0"
+    crouch_rider = f"0 0 {CROUCH_HEIGHT + hz:.6g} 1 0 0 0"
+    qpos = f"0 0 {STAND_HEIGHT} 1 0 0 0 {qpos_joints} {stand_rider}"
     crouch_pose = " ".join(f"{v:.6g}" for v in CROUCH_JOINTS)
     crouch_joints = " ".join(crouch_pose for _ in LEG_NAMES)
-    crouch_qpos = f"0 0 {CROUCH_HEIGHT} 1 0 0 0 {crouch_joints}"
+    crouch_qpos = f"0 0 {CROUCH_HEIGHT} 1 0 0 0 {crouch_joints} {crouch_rider}"
 
     sensors = "\n".join(
         f'    <touch name="{n}_foot_touch" site="{n}_foot_site"/>' for n in LEG_NAMES
@@ -254,13 +270,13 @@ def build_xml() -> str:
   Do not hand-edit; regenerate instead.
 
   Platform: {PLATFORM_LENGTH} m x {PLATFORM_WIDTH} m x {PLATFORM_THICKNESS} m, {PLATFORM_MASS:.1f} kg aluminum
-  Rider placeholder: {RIDER_PLACEHOLDER_MASS:.0f} kg on site rider_attach (not a rider mesh)
+  Rider: T-pose mesh, {RIDER_HEIGHT:.2f} m, {RIDER_MASS:.0f} kg, free body on rider_attach
   Outward stand: J1=0, arms splayed away from the platform center
   Foot: post {FOOT_POST_LENGTH} m, sphere radius {FOOT_RADIUS} m (half-sphere intent)
   Arm source: MuJoCo Menagerie fanuc_crx5ia (Apache-2.0) / FANUC fanuc_description
 -->
 <mujoco model="crx_hexapod">
-  <compiler angle="radian" meshdir="meshes" autolimits="true"/>
+  <compiler angle="radian" meshdir="meshes" texturedir="meshes" autolimits="true"/>
 
   <option timestep="0.002" integrator="implicitfast" gravity="0 0 -9.81"/>
 
@@ -293,8 +309,12 @@ def build_xml() -> str:
     <default class="platform_geom">
       <geom type="box" rgba="0.45 0.48 0.52 1" friction="0.8 0.4 0.1" mass="0"/>
     </default>
-    <default class="rider_placeholder">
-      <geom type="box" rgba="0.85 0.55 0.15 0.35" contype="0" conaffinity="0" mass="0"/>
+    <default class="rider_visual">
+      <geom contype="0" conaffinity="0" mass="0" group="2"/>
+    </default>
+    <default class="rider_foot">
+      <geom type="box" rgba="0.25 0.14 0.08 0" friction="1.4 0.2 0.02" mass="0"
+        solref="0.01 1" solimp="0.95 0.99 0.001"/>
     </default>
   </default>
 
@@ -320,6 +340,12 @@ def build_xml() -> str:
     <material class="crx5ia" name="charcoal" rgba="0.278 0.278 0.278 1"/>
     <material class="crx5ia" name="black" rgba="0.102 0.102 0.102 1"/>
     <material class="crx5ia" name="red" rgba="1 0 0 1"/>
+    <texture type="2d" name="rider_albedo" file="rider_albedo.png"/>
+    <material name="rider_skin" texture="rider_albedo" specular="0.2" shininess="0.1"/>
+    <material name="santa_red" rgba="0.75 0.05 0.08 1"/>
+    <material name="santa_white" rgba="0.95 0.95 0.95 1"/>
+    <mesh name="rider" file="rider.obj" scale="{RIDER_SCALE:.6f} {RIDER_SCALE:.6f} {RIDER_SCALE:.6f}"/>
+    <mesh name="santa_hat" file="santa_hat.obj"/>
 
 {mesh_assets}
 {coll_assets}
@@ -336,15 +362,27 @@ def build_xml() -> str:
         diaginertia="{ixx:.6f} {iyy:.6f} {izz:.6f}"/>
       <geom name="platform_plate" class="platform_geom" size="{hx} {hy} {hz}"/>
       <site name="platform_com" pos="0 0 0" size="0.02"/>
-      <!-- Top-center attachment for a future rider mesh. No rider is modeled yet. -->
       <site name="rider_attach" pos="0 0 {hz}" size="0.03" rgba="0.95 0.75 0.15 1"/>
-      <!-- Placeholder only: 80 kg so the deck can be checked with a rider load. -->
-      <body name="rider_placeholder" pos="0 0 {hz + rider_half}">
-        <inertial pos="0 0 0" mass="{RIDER_PLACEHOLDER_MASS}"
-          diaginertia="{rider_i:.6f} {rider_i:.6f} {rider_i:.6f}"/>
-        <geom name="rider_placeholder_geom" class="rider_placeholder" size="{rider_half} {rider_half} {rider_half}"/>
-      </body>
 {"".join(legs_xml)}
+    </body>
+
+    <!-- Free T-pose rider. MuJoCo free joints must be top-level. Feet rest on the deck; the body is not welded. -->
+    <body name="rider" pos="0 0 {STAND_HEIGHT + hz}">
+      <freejoint name="rider_free"/>
+      <inertial pos="0 0 {rider_com_z:.4f}" mass="{RIDER_MASS}"
+        diaginertia="{rider_ixx:.4f} {rider_ixx:.4f} {rider_izz:.4f}"/>
+      <geom name="rider_mesh" class="rider_visual" type="mesh" mesh="rider"
+        quat="{RIDER_MESH_QUAT}" material="rider_skin"/>
+      <geom name="rider_foot_left" class="rider_foot"
+        pos="{left_foot[0]:.4f} {left_foot[1]:.4f} {left_foot[2]:.4f}" size="0.055 0.12 0.020"/>
+      <geom name="rider_foot_right" class="rider_foot"
+        pos="{right_foot[0]:.4f} {right_foot[1]:.4f} {right_foot[2]:.4f}" size="0.055 0.12 0.020"/>
+      <geom name="santa_hat" class="rider_visual" type="mesh" mesh="santa_hat"
+        pos="0 {-0.013 * RIDER_SCALE:.4f} {hat_z:.4f}" material="santa_red"/>
+      <geom name="santa_brim" class="rider_visual" type="cylinder"
+        pos="0 {-0.013 * RIDER_SCALE:.4f} {hat_z:.4f}" size="0.13 0.018" material="santa_white"/>
+      <geom name="santa_pom" class="rider_visual" type="sphere"
+        pos="0 {-0.013 * RIDER_SCALE:.4f} {hat_z + 0.23:.4f}" size="0.035" material="santa_white"/>
     </body>
   </worldbody>
 

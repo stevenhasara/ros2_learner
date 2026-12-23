@@ -9,3 +9,4 @@ build/
 venv/
 *.png
 !docs/**
+!crx_hexapod/assets/meshes/rider_albedo.png
