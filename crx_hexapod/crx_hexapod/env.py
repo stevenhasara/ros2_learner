@@ -77,10 +77,20 @@ class CrxHexapodEnv(gym.Env):
         )
 
         self._platform_body = self.model.body("platform").id
+        self._platform_geom = self.model.geom("platform_plate").id
         self._floor_geom = self.model.geom("floor").id
         self._foot_geom_ids = [
             self.model.geom(f"{leg}_foot_sphere").id for leg in LEG_NAMES
         ]
+        self._build_contact_sets()
+        self._stand_height = (
+            float(self.model.key_qpos[0, 2]) if self.model.nkey > 0 else 1.30
+        )
+        self._stand_ctrl = (
+            np.array(self.model.key_ctrl[0], dtype=np.float64)
+            if self.model.nkey > 0
+            else np.zeros(N_ACTUATORS, dtype=np.float64)
+        )
 
         self.action_space = spaces.Box(
             low=-1.0, high=1.0, shape=(N_ACTUATORS,), dtype=np.float32
@@ -92,10 +102,55 @@ class CrxHexapodEnv(gym.Env):
         self._step_count = 0
         self._renderer: mujoco.Renderer | None = None
 
+        # Penalty weights (reward units per unique undesired contact pair).
+        self.w_leg_leg = 0.5
+        self.w_nonfoot_floor = 0.5
+        self.w_robot_platform = 0.5
+
         # Apply stand keyframe defaults.
         if self.model.nkey > 0:
             mujoco.mj_resetDataKeyframe(self.model, self.data, 0)
             mujoco.mj_forward(self.model, self.data)
+
+    def _body_name(self, body_id: int) -> str:
+        return mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_BODY, body_id) or ""
+
+    def _leg_of_body(self, body_id: int) -> int | None:
+        name = self._body_name(body_id)
+        for i, leg in enumerate(LEG_NAMES):
+            if name.startswith(f"{leg}_"):
+                return i
+        return None
+
+    def _build_contact_sets(self) -> None:
+        """Classify geoms for foot support vs undesired collisions."""
+        self._foot_support_geoms: set[int] = set()
+        self._base_geoms: set[int] = set()
+        self._robot_geoms: set[int] = set()
+        self._geom_leg: dict[int, int] = {}
+        for gid in range(self.model.ngeom):
+            bid = int(self.model.geom_bodyid[gid])
+            bname = self._body_name(bid)
+            gname = mujoco.mj_id2name(self.model, mujoco.mjtObj.mjOBJ_GEOM, gid) or ""
+            leg = self._leg_of_body(bid)
+            if leg is None:
+                continue
+            self._robot_geoms.add(gid)
+            self._geom_leg[gid] = leg
+            if bname.endswith("_foot") or gname.endswith("_foot_sphere") or gname.endswith(
+                "_foot_post"
+            ):
+                self._foot_support_geoms.add(gid)
+            if bname.endswith("_base_link"):
+                self._base_geoms.add(gid)
+
+    def stand_action(self) -> np.ndarray:
+        """Normalized action that holds the default stand joint targets."""
+        lo = self._jnt_range[:, 0]
+        hi = self._jnt_range[:, 1]
+        mid = 0.5 * (lo + hi)
+        half = np.maximum(0.5 * (hi - lo), 1e-6)
+        return ((self._stand_ctrl - mid) / half).astype(np.float32)
 
     def _action_to_ctrl(self, action: np.ndarray) -> np.ndarray:
         a = np.clip(np.asarray(action, dtype=np.float64), -1.0, 1.0)
@@ -116,6 +171,53 @@ class CrxHexapodEnv(gym.Env):
                 ):
                     flags[foot_set[g]] = 1.0
         return flags
+
+    def _undesired_contacts(self) -> dict[str, float]:
+        """Count unique undesired contact pairs.
+
+        Allowed support: foot sphere/post vs floor.
+        Penalized:
+          - geoms from two different legs
+          - non-foot robot geom vs floor
+          - robot geom vs platform, except base_link (welded mount)
+        """
+        leg_leg: set[tuple[int, int]] = set()
+        nonfoot_floor: set[tuple[int, int]] = set()
+        robot_platform: set[tuple[int, int]] = set()
+
+        for i in range(self.data.ncon):
+            c = self.data.contact[i]
+            g1, g2 = int(c.geom1), int(c.geom2)
+            pair = (min(g1, g2), max(g1, g2))
+
+            if self._floor_geom in (g1, g2):
+                other = g2 if g1 == self._floor_geom else g1
+                if other in self._robot_geoms and other not in self._foot_support_geoms:
+                    nonfoot_floor.add(pair)
+                continue
+
+            if self._platform_geom in (g1, g2):
+                other = g2 if g1 == self._platform_geom else g1
+                if other in self._robot_geoms and other not in self._base_geoms:
+                    robot_platform.add(pair)
+                continue
+
+            leg1 = self._geom_leg.get(g1)
+            leg2 = self._geom_leg.get(g2)
+            if leg1 is not None and leg2 is not None and leg1 != leg2:
+                leg_leg.add(pair)
+
+        n_ll = float(len(leg_leg))
+        n_nf = float(len(nonfoot_floor))
+        n_rp = float(len(robot_platform))
+        return {
+            "n_leg_leg": n_ll,
+            "n_nonfoot_floor": n_nf,
+            "n_robot_platform": n_rp,
+            "penalty_leg_leg": self.w_leg_leg * n_ll,
+            "penalty_nonfoot_floor": self.w_nonfoot_floor * n_nf,
+            "penalty_robot_platform": self.w_robot_platform * n_rp,
+        }
 
     def _get_obs(self) -> np.ndarray:
         # Freejoint is first: qpos[0:7], qvel[0:6]
@@ -156,7 +258,12 @@ class CrxHexapodEnv(gym.Env):
         mujoco.mj_forward(self.model, self.data)
         self._step_count = 0
         obs = self._get_obs()
-        info = {"foot_contacts": obs[-N_LEGS:].copy()}
+        contacts = self._undesired_contacts()
+        info = {
+            "foot_contacts": obs[-N_LEGS:].copy(),
+            "platform_height": float(self.data.qpos[2]),
+            **contacts,
+        }
         return obs, info
 
     def step(
@@ -177,16 +284,29 @@ class CrxHexapodEnv(gym.Env):
         quat = self.data.qpos[3:7]
         # World up aligned with body +Z: 1 - 2(qx^2 + qy^2) for uprightness proxy.
         upright = 1.0 - 2.0 * (float(quat[1]) ** 2 + float(quat[2]) ** 2)
-        height_err = abs(z - 0.70)
+        height_err = abs(z - self._stand_height)
         feet = obs[-N_LEGS:]
-        reward = float(upright - 0.5 * height_err + 0.05 * feet.sum())
+        contacts = self._undesired_contacts()
+        reward_upright = float(upright)
+        reward_height = float(-0.5 * height_err)
+        reward_feet = float(0.05 * feet.sum())
+        penalty = (
+            contacts["penalty_leg_leg"]
+            + contacts["penalty_nonfoot_floor"]
+            + contacts["penalty_robot_platform"]
+        )
+        reward = float(reward_upright + reward_height + reward_feet - penalty)
 
-        terminated = bool(z < 0.15 or not np.isfinite(obs).all())
+        terminated = bool(z < 0.35 or not np.isfinite(obs).all())
         truncated = self._step_count >= self.max_episode_steps
         info = {
             "foot_contacts": feet.copy(),
             "platform_height": z,
             "upright": upright,
+            "reward_upright": reward_upright,
+            "reward_height": reward_height,
+            "reward_feet": reward_feet,
+            **contacts,
         }
         return obs, reward, terminated, truncated, info
 

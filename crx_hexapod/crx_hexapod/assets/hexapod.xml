@@ -24,7 +24,7 @@
         <geom type="mesh" contype="0" conaffinity="0" group="2"/>
       </default>
       <default class="collision">
-        <geom type="mesh" group="3"/>
+        <geom type="mesh" group="3" contype="1" conaffinity="1"/>
         <mesh scale="0.001 0.001 0.001"/>
       </default>
       <site size="0.001" rgba="0.5 0.5 0.5 0.3" group="4"/>
@@ -41,7 +41,7 @@
     </default>
   </default>
 
-  <statistic center="0 0 0.4" extent="1.2"/>
+  <statistic center="0 0 0.7" extent="1.8"/>
 
   <visual>
     <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
@@ -95,7 +95,7 @@
     <light pos="1 1 2.5" dir="-0.3 -0.3 -1" directional="true"/>
     <geom name="floor" type="plane" size="0 0 0.05" material="groundplane" friction="1.2 0.5 0.1"/>
 
-    <body name="platform" pos="0 0 0.7">
+    <body name="platform" pos="0 0 1.32">
       <freejoint name="platform_free"/>
       <inertial pos="0 0 0" mass="25.0"
         diaginertia="0.883542 1.883542 2.760417"/>
@@ -597,6 +597,6 @@
   </sensor>
 
   <keyframe>
-    <key name="stand" qpos="0 0 0.7 1 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0" ctrl="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"/>
+    <key name="stand" qpos="0 0 1.32 1 0 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0" ctrl="0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0 0 0.25 1.8 1.57 0 0"/>
   </keyframe>
 </mujoco>

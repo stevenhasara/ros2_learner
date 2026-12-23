@@ -27,26 +27,36 @@ def main() -> int:
     max_feet = 0
     min_z = float("inf")
     max_z = float("-inf")
+    max_nf = 0.0
+    stand_action = env.stand_action()
 
-    for t in range(200):
-        # Bias toward stand keyframe targets (near 0 after normalization around mid-range
-        # is wrong for asymmetric J3). Use small noise around zero action = mid-range.
-        # Better: hold stand pose ctrl with light noise.
-        # Hold near stand (zero) joint targets with light noise for the first
-        # stretch, then small random actions.
-        if t < 80:
-            stand = np.zeros(36, dtype=np.float64)
-            lo = env._jnt_range[:, 0]
-            hi = env._jnt_range[:, 1]
-            mid = 0.5 * (lo + hi)
-            half = 0.5 * (hi - lo)
-            action = ((stand - mid) / np.maximum(half, 1e-6)).astype(np.float32)
-            action = action + env.np_random.uniform(-0.03, 0.03, size=action.shape).astype(
-                np.float32
-            )
-        else:
-            action = env.action_space.sample() * 0.2
+    # Hold the stand pose so the platform settles onto the six rubber feet.
+    settle_info = info
+    for t in range(80):
+        action = stand_action + env.np_random.uniform(-0.02, 0.02, size=stand_action.shape).astype(
+            np.float32
+        )
+        obs, reward, terminated, truncated, settle_info = env.step(action)
+        if not np.isfinite(obs).all() or not np.isfinite(reward):
+            nan_steps += 1
+        z = float(settle_info["platform_height"])
+        min_z = min(min_z, z)
+        max_z = max(max_z, z)
+        max_feet = max(max_feet, int(settle_info["foot_contacts"].sum()))
+        max_nf = max(max_nf, float(settle_info["n_nonfoot_floor"]))
 
+    print(
+        "settle feet={:.0f} z={:.3f} n_nonfoot_floor={} n_leg_leg={} n_robot_platform={}".format(
+            float(settle_info["foot_contacts"].sum()),
+            float(settle_info["platform_height"]),
+            settle_info["n_nonfoot_floor"],
+            settle_info["n_leg_leg"],
+            settle_info["n_robot_platform"],
+        )
+    )
+
+    for t in range(120):
+        action = env.action_space.sample() * 0.2
         obs, reward, terminated, truncated, info = env.step(action)
         if not np.isfinite(obs).all() or not np.isfinite(reward):
             nan_steps += 1
@@ -57,7 +67,6 @@ def main() -> int:
         if terminated or truncated:
             obs, info = env.reset()
 
-    # Render one frame headless.
     frame = env.render()
     env.close()
 
@@ -65,12 +74,24 @@ def main() -> int:
     print(f"platform_z range=[{min_z:.3f}, {max_z:.3f}]")
     print(f"render frame shape={None if frame is None else frame.shape}")
 
-    ok = nan_steps == 0 and max_feet >= 1 and frame is not None and np.isfinite(frame).all()
+    settle_ok = (
+        float(settle_info["foot_contacts"].sum()) >= 6
+        and float(settle_info["n_nonfoot_floor"]) == 0
+        and float(settle_info["platform_height"]) > 0.9
+    )
+    ok = (
+        nan_steps == 0
+        and max_feet >= 6
+        and settle_ok
+        and frame is not None
+        and np.isfinite(frame).all()
+    )
     if ok:
         print("SMOKE OK")
         return 0
     print(
-        f"SMOKE FAIL nan_steps={nan_steps} max_feet={max_feet} frame={frame is not None}",
+        f"SMOKE FAIL nan_steps={nan_steps} max_feet={max_feet} "
+        f"settle_ok={settle_ok} max_nf_during_hold={max_nf} frame={frame is not None}",
         file=sys.stderr,
     )
     return 1

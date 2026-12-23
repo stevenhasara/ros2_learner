@@ -29,6 +29,7 @@ obs, info = env.reset()
 | Platform | **0.95 × 0.65 × 0.04 m** (chair-sized plate) |
 | Legs | 4 corners + 2 mid-side (long sides), inverted |
 | Foot | 2 in (0.0508 m) post + 6 in Ø half-sphere intent (r = 0.0762 m sphere collision) |
+| Stand | Folded pose so the platform rests on the six rubber feet (not elbows) |
 | DOF | 6 legs × 6 joints = 36 |
 
 ## Sources

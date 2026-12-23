@@ -23,10 +23,11 @@ FOOT_POST_LENGTH = 0.0508  # 2 in, flange → hemisphere center
 FOOT_RADIUS = 0.0762  # 3 in (6 in diameter half-sphere)
 FOOT_POST_RADIUS = 0.015  # visual/collision post radius
 
-# Standing reset height (platform center above floor).
-# CRX-5iA zero pose with inverted mounts places foot centers ~0.615 m below
-# the platform center; 0.70 m puts feet just above the floor to settle on contact.
-STAND_HEIGHT = 0.70  # m
+# Folded stand: J4=π/2 points each wrist so the rubber foot is the lowest geom.
+# Zero/home pose left the forearms horizontal and J3 elbows resting on the floor.
+STAND_JOINTS = (0.0, 0.25, 1.8, 1.57, 0.0, 0.0)  # J1..J6, radians
+# Platform center slightly above the settled height so feet drop onto the floor.
+STAND_HEIGHT = 1.32  # m
 
 LEG_NAMES = ("fl", "fr", "bl", "br", "ml", "mr")
 
@@ -213,9 +214,9 @@ def build_xml() -> str:
       </body>"""
         )
 
-    # Stand keyframe: freejoint (7) + 6*6 joints at CRX zero (home) pose.
+    # Stand keyframe: freejoint (7) + 6*6 joints in the foot-down folded pose.
     # Freejoint qpos: x y z qw qx qy qz
-    joint_pose = "0 0 0 0 0 0"
+    joint_pose = " ".join(f"{v:.6g}" for v in STAND_JOINTS)
     qpos_joints = " ".join(joint_pose for _ in LEG_NAMES)
     ctrl = qpos_joints
     qpos = f"0 0 {STAND_HEIGHT} 1 0 0 0 {qpos_joints}"
@@ -250,7 +251,7 @@ def build_xml() -> str:
         <geom type="mesh" contype="0" conaffinity="0" group="2"/>
       </default>
       <default class="collision">
-        <geom type="mesh" group="3"/>
+        <geom type="mesh" group="3" contype="1" conaffinity="1"/>
         <mesh scale="0.001 0.001 0.001"/>
       </default>
       <site size="0.001" rgba="0.5 0.5 0.5 0.3" group="4"/>
@@ -267,7 +268,7 @@ def build_xml() -> str:
     </default>
   </default>
 
-  <statistic center="0 0 0.4" extent="1.2"/>
+  <statistic center="0 0 0.7" extent="1.8"/>
 
   <visual>
     <headlight diffuse="0.6 0.6 0.6" ambient="0.3 0.3 0.3" specular="0 0 0"/>
