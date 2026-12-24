@@ -55,7 +55,7 @@ With the rider and J5 and J6 locked, the previous walk mean forward distance was
 
 The rider now faces +Y, and each collision foot is a little shorter front-to-back: half-length 0.13 m instead of 0.16 m. Sideways foot size is unchanged. On a slow deck tilt, the rider falls at about 21° front-to-back, down from about 24°. Sideways, the fall angle stays about 31°.
 
-With that rider, J5 and J6 locked, and a 10-second trial, mean forward distance is 0.34 m and the best is 0.50 m. The platform stayed above 0.95 m in 12/12 trials. The rider stayed on the deck and upright in 12/12. Every trial ran the full 10 seconds.
+With that rider, J5 and J6 locked, and a 10-second trial, the previous stay-up walk averaged 0.34 m. After raising the action scale to 1.20, mean forward distance is 0.55 m and the best is 0.98 m. The rider stayed on the deck and upright in 12/12 trials. The platform stayed above 0.95 m in 11/12. One trial ended when the platform sank below 0.95 m, with the rider still on the deck. A farther trained policy averaged 0.88 m and kept the rider on in 12/12, but the platform sank below 0.95 m in every trial, so it was not kept.
 
 With no rider and J5 and J6 locked, the walk stays above 0.95 m in 12/12 trials. Mean forward distance is 8.72 m and the best is 8.85 m. Every trial stayed up for the full 900 steps.
 
