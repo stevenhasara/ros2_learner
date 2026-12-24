@@ -443,55 +443,37 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
             height_err = abs(z - STAND_SETTLED_Z)
             rider = self._rider_deck_state()
             forward = float(self.data.qpos[0]) - self._walk_x0
+            # Distance and forward speed have to beat a stand-still survival score.
+            # Stance, elbow, and foot-load terms stay in posture_term.
+            reward = (
+                30.0 * (forward - self._walk_forward)
+                + 8.0 * float(np.clip(vx, -0.2, 0.6))
+                + 0.4 * upright
+                - 2.0 * (self._roll() ** 2 + self._pitch() ** 2)
+                - 1.4 * height_err
+                + 0.03 * feet.sum()
+                - penalty
+                + posture_term
+                + 0.3 * rider["upright"]
+            )
+            if vx < 0.03:
+                reward -= 1.0
+            self._walk_forward = forward
             if rider["on_deck"] < 0.5:
                 self._rider_off_steps += 1
             else:
                 self._rider_off_steps = 0
             # A single contact flicker is not a fall. Count the rider off only
             # after the shoes stay off the deck, or the rider tips past 0.45.
-            rider_down = rider["upright"] < 0.45 or self._rider_off_steps >= 8
-            fallen = rider_down or z < 0.95 or upright < 0.55
-            if self.rider:
-                # 10 s walk: reward how far the platform moves, and punish a rider fall.
-                reward = (
-                    40.0 * (forward - self._walk_forward)
-                    + 4.0 * float(np.clip(vx, -0.2, 0.6))
-                    + 0.4 * upright
-                    - 2.0 * (self._roll() ** 2 + self._pitch() ** 2)
-                    - 1.4 * height_err
-                    + 0.03 * feet.sum()
-                    - penalty
-                    + posture_term
-                    + 0.4 * rider["upright"]
-                )
-                if rider_down:
-                    reward -= 150.0
-                elif z < 0.95 or upright < 0.55:
-                    # A sink also ends the 10 s window, so it must not pay.
-                    reward -= 80.0
-            else:
-                # Distance and forward speed have to beat a stand-still survival score.
-                # Stance, elbow, and foot-load terms stay in posture_term.
-                reward = (
-                    30.0 * (forward - self._walk_forward)
-                    + 8.0 * float(np.clip(vx, -0.2, 0.6))
-                    + 0.4 * upright
-                    - 2.0 * (self._roll() ** 2 + self._pitch() ** 2)
-                    - 1.4 * height_err
-                    + 0.03 * feet.sum()
-                    - penalty
-                    + posture_term
-                    + 0.3 * rider["upright"]
-                )
-                if vx < 0.03:
-                    reward -= 1.0
-            self._walk_forward = forward
+            fallen = (
+                rider["upright"] < 0.45
+                or self._rider_off_steps >= 8
+                or z < 0.95
+                or upright < 0.55
+            )
             terminated = bool(fallen or not np.isfinite(obs).all())
 
         truncated = self._step_count >= self.max_episode_steps
-        if self.task == "walk" and self.rider and truncated and not terminated:
-            # Extra credit for the distance covered in the 10 s window.
-            reward += 30.0 * (float(self.data.qpos[0]) - self._walk_x0)
         info = {
             "foot_contacts": feet.copy(),
             "platform_height": z,

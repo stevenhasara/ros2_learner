@@ -105,11 +105,7 @@ def evaluate(
         task=task,
         cmd_vx=cmd_vx,
         recover_tilt_deg=recover_tilt_deg,
-        max_episode_steps=(
-            600
-            if task == "recover"
-            else ((500 if rider else 900) if task == "walk" else 400)
-        ),
+        max_episode_steps=600 if task == "recover" else (900 if task == "walk" else 400),
         rider=rider,
     )
     rows = [run_episode(env, model, seed=i) for i in range(episodes)]

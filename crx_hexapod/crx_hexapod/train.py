@@ -8,7 +8,6 @@ from pathlib import Path
 
 from stable_baselines3 import PPO
 from stable_baselines3.common.env_util import make_vec_env
-from stable_baselines3.common.utils import FloatSchedule
 from stable_baselines3.common.vec_env import DummyVecEnv, VecMonitor
 
 from crx_hexapod.skill_env import TASKS, CrxHexapodSkillEnv
@@ -36,7 +35,7 @@ def make_env(task: str, cmd_vx: float, recover_tilt_deg: float, rider: bool = Tr
             task=task,
             cmd_vx=cmd_vx,
             recover_tilt_deg=recover_tilt_deg,
-            max_episode_steps=(500 if rider else 900) if task == "walk" else 400,
+            max_episode_steps=900 if task == "walk" else 400,
             rider=rider,
         )
 
@@ -52,17 +51,12 @@ def _walk_score(model, cmd_vx: float, episodes: int = 6, rider: bool = True) -> 
     stayed = 0
     dists = []
     for seed in range(episodes):
-        env = CrxHexapodSkillEnv(
-            task="walk",
-            cmd_vx=cmd_vx,
-            max_episode_steps=500 if rider else 900,
-            rider=rider,
-        )
+        env = CrxHexapodSkillEnv(task="walk", cmd_vx=cmd_vx, max_episode_steps=900, rider=rider)
         obs, info = env.reset(seed=seed)
         done = False
         min_z = 9.0
         min_rider_up = 9.0
-        rider_fell = False
+        rider_left = False
         while not done:
             action, _ = model.predict(obs, deterministic=True)
             obs, _, term, trunc, info = env.step(action)
@@ -70,12 +64,11 @@ def _walk_score(model, cmd_vx: float, episodes: int = 6, rider: bool = True) -> 
             if rider:
                 state = env._rider_deck_state()
                 min_rider_up = min(min_rider_up, float(state["upright"]))
-                # Match the walk termination: a one-step contact flicker is not a fall.
-                if state["upright"] < 0.45 or env._rider_off_steps >= 8:
-                    rider_fell = True
+                if state["on_deck"] < 0.5:
+                    rider_left = True
             done = bool(term or trunc)
         rider_ok = (not rider) or (
-            (not rider_fell)
+            (not rider_left)
             and float(env._rider_deck_state()["on_deck"]) > 0.5
             and min_rider_up >= 0.45
         )
@@ -100,8 +93,6 @@ def train_task(
     recover_tilt_deg: float = 50.0,
     seed: int = 0,
     rider: bool = True,
-    learning_rate: float = 3e-4,
-    log_std: float | None = None,
 ) -> Path:
     POLICY_DIR.mkdir(parents=True, exist_ok=True)
     env = make_vec_env(
@@ -113,8 +104,7 @@ def train_task(
     env = VecMonitor(env)
     # Hold/stand-up priors already work; keep exploration small so PPO does not
     # kick the robot over. Recover/walk need larger residuals.
-    if log_std is None:
-        log_std = -2.5 if task in ("crouch", "stand", "standup") else (-1.8 if task == "walk" else -0.5)
+    log_std = -2.5 if task in ("crouch", "stand", "standup") else (-1.8 if task == "walk" else -0.5)
     out = policy_path(task, rider=rider)
     resume = out
     # Rider walk starts from the stay-up no-rider policy when asked to.
@@ -124,10 +114,6 @@ def train_task(
             resume = norider
     if resume.is_file():
         model = PPO.load(str(resume), env=env, device="cpu")
-        model.learning_rate = float(learning_rate)
-        model.lr_schedule = FloatSchedule(model.learning_rate)
-        if log_std is not None:
-            model.policy.log_std.data.fill_(float(log_std))
         print(f"resuming {resume}")
     else:
         model = PPO(
@@ -138,7 +124,7 @@ def train_task(
             n_steps=512,
             batch_size=256,
             gamma=0.99,
-            learning_rate=learning_rate,
+            learning_rate=3e-4,
             clip_range=0.2,
             ent_coef=0.0 if task in ("crouch", "stand", "standup") else 0.005,
             device="cpu",
@@ -189,8 +175,6 @@ def main() -> int:
     p.add_argument("--cmd-vx", type=float, default=0.30)
     p.add_argument("--recover-tilt-deg", type=float, default=50.0)
     p.add_argument("--seed", type=int, default=0)
-    p.add_argument("--learning-rate", type=float, default=3e-4)
-    p.add_argument("--log-std", type=float, default=None, help="override policy log std after resume")
     p.add_argument("--no-rider", action="store_true", help="train walk without the rider body")
     args = p.parse_args()
 
@@ -209,8 +193,6 @@ def main() -> int:
             recover_tilt_deg=args.recover_tilt_deg,
             seed=args.seed,
             rider=not args.no_rider,
-            learning_rate=args.learning_rate,
-            log_std=args.log_std,
         )
     return 0
 

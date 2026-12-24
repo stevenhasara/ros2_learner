@@ -21,16 +21,16 @@ PLATFORM_MASS = PLATFORM_LENGTH * PLATFORM_WIDTH * PLATFORM_THICKNESS * PLATFORM
 # unrigged, so the knees are bent by deforming the vertices. Physics is a
 # separate free body: wide collision feet, 80 kg, lower CoM, centered on
 # the plate. A full-height CoM tips within a few centimeters of walking.
-# Feet are not welded. The rider faces +Y. Foot length along Y is a little
-# shorter than the side stance, so a fore-aft tip is easier than a sideways tip.
+# Feet are not welded.
 RIDER_MASS = 80.0  # kg
 RIDER_NATIVE_HEIGHT = 0.908514  # m, posed mesh height
 RIDER_HEIGHT = 1.75  # m, visible mesh
 RIDER_SCALE = RIDER_HEIGHT / RIDER_NATIVE_HEIGHT
 RIDER_COM_Z = 0.58  # m, physics CoM, same as the squat stand-in that could ride
 RIDER_MESH_QUAT = "0.70710678 0.70710678 0 0"
-# Posed head sits a little farther toward -Y than the T-pose.
-RIDER_HAT_Y = -0.049 * RIDER_SCALE
+# Approved surfer mesh. Hat and pom sit on the new head, in the rider body frame.
+RIDER_HAT_POS = (0.0, -0.0091, 1.6700)
+RIDER_POM_POS = (0.0, -0.0091, 1.9000)
 
 # Mount inset from outer edges so bases clear the rim.
 MOUNT_INSET = 0.08  # m
@@ -234,10 +234,6 @@ def build_xml(include_rider: bool = True) -> str:
     rider_izz = (RIDER_MASS / 12.0) * ((2 * rider_hx) ** 2 + (2 * rider_hy) ** 2)
     left_foot = (-0.16, 0.0, 0.022)
     right_foot = (0.16, 0.0, 0.022)
-    # Half-size. Y is heel-to-toe, the rider's forward/backward axis.
-    # 0.13 m is a little shorter than the previous 0.16 m. X stays 0.09 m.
-    foot_half = (0.09, 0.13, 0.022)
-    hat_z = RIDER_HEIGHT - 0.02
 
     mesh_assets = "\n".join(f'    <mesh file="{name}.obj"/>' for name in VISUAL_MESHES)
     coll_assets = "\n".join(
@@ -391,15 +387,15 @@ def build_xml(include_rider: bool = True) -> str:
       <geom name="rider_mesh" class="rider_visual" type="mesh" mesh="rider"
         quat="{RIDER_MESH_QUAT}" material="rider_skin"/>
       <geom name="rider_foot_left" class="rider_foot"
-        pos="{left_foot[0]:.4f} {left_foot[1]:.4f} {left_foot[2]:.4f}" size="{foot_half[0]:.2f} {foot_half[1]:.2f} {foot_half[2]:.3f}"/>
+        pos="{left_foot[0]:.4f} {left_foot[1]:.4f} {left_foot[2]:.4f}" size="0.09 0.16 0.022"/>
       <geom name="rider_foot_right" class="rider_foot"
-        pos="{right_foot[0]:.4f} {right_foot[1]:.4f} {right_foot[2]:.4f}" size="{foot_half[0]:.2f} {foot_half[1]:.2f} {foot_half[2]:.3f}"/>
+        pos="{right_foot[0]:.4f} {right_foot[1]:.4f} {right_foot[2]:.4f}" size="0.09 0.16 0.022"/>
       <geom name="santa_hat" class="rider_visual" type="mesh" mesh="santa_hat"
-        pos="0 {RIDER_HAT_Y:.4f} {hat_z:.4f}" material="santa_red"/>
+        pos="{RIDER_HAT_POS[0]:.4f} {RIDER_HAT_POS[1]:.4f} {RIDER_HAT_POS[2]:.4f}" material="santa_red"/>
       <geom name="santa_brim" class="rider_visual" type="cylinder"
-        pos="0 {RIDER_HAT_Y:.4f} {hat_z:.4f}" size="0.12 0.016" material="santa_white"/>
+        pos="{RIDER_HAT_POS[0]:.4f} {RIDER_HAT_POS[1]:.4f} {RIDER_HAT_POS[2]:.4f}" size="0.12 0.016" material="santa_white"/>
       <geom name="santa_pom" class="rider_visual" type="sphere"
-        pos="0 {RIDER_HAT_Y:.4f} {hat_z + 0.23:.4f}" size="0.032" material="santa_white"/>
+        pos="{RIDER_POM_POS[0]:.4f} {RIDER_POM_POS[1]:.4f} {RIDER_POM_POS[2]:.4f}" size="0.032" material="santa_white"/>
     </body>'''}
   </worldbody>
 
