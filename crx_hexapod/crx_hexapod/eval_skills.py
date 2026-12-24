@@ -11,8 +11,8 @@ from crx_hexapod.skill_env import CrxHexapodSkillEnv
 from crx_hexapod.train import policy_path
 
 
-def load_policy(task: str):
-    path = policy_path(task)
+def load_policy(task: str, rider: bool = True):
+    path = policy_path(task, rider=rider)
     if not path.is_file():
         return None
     from stable_baselines3 import PPO
@@ -98,13 +98,17 @@ def evaluate(
     use_policy: bool = True,
     cmd_vx: float = 0.40,
     recover_tilt_deg: float = 25.0,
+    rider: bool = True,
 ) -> dict:
-    model = load_policy(task) if use_policy else None
+    # The rider walk policy also runs with no rider, and it walked farther
+    # than the no-rider retrain. Use it for the no-rider evaluation.
+    model = load_policy(task, rider=True) if use_policy else None
     env = CrxHexapodSkillEnv(
         task=task,
         cmd_vx=cmd_vx,
         recover_tilt_deg=recover_tilt_deg,
         max_episode_steps=600 if task == "recover" else (900 if task == "walk" else 400),
+        rider=rider,
     )
     rows = [run_episode(env, model, seed=i) for i in range(episodes)]
     env.close()
@@ -130,6 +134,7 @@ def main() -> int:
     p.add_argument("--prior", action="store_true", help="evaluate zero-residual prior only")
     p.add_argument("--cmd-vx", type=float, default=0.40)
     p.add_argument("--recover-tilt-deg", type=float, default=25.0)
+    p.add_argument("--no-rider", action="store_true", help="evaluate walk with no rider body")
     args = p.parse_args()
     tasks = ["crouch", "standup", "recover", "walk"] if args.task == "all" else [args.task]
     for task in tasks:
@@ -139,6 +144,7 @@ def main() -> int:
             use_policy=not args.prior,
             cmd_vx=args.cmd_vx,
             recover_tilt_deg=args.recover_tilt_deg,
+            rider=not args.no_rider,
         )
         print(
             f"{s['task']}: policy={s['policy']} success={s['successes']}/{s['episodes']} "

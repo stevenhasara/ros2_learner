@@ -23,26 +23,29 @@ DEFAULT_STEPS = {
 }
 
 
-def policy_path(task: str) -> Path:
+def policy_path(task: str, rider: bool = True) -> Path:
+    if task == "walk" and not rider:
+        return POLICY_DIR / "walk_norider_ppo.zip"
     return POLICY_DIR / f"{task}_ppo.zip"
 
 
-def make_env(task: str, cmd_vx: float, recover_tilt_deg: float):
+def make_env(task: str, cmd_vx: float, recover_tilt_deg: float, rider: bool = True):
     def _thunk():
         return CrxHexapodSkillEnv(
             task=task,
             cmd_vx=cmd_vx,
             recover_tilt_deg=recover_tilt_deg,
             max_episode_steps=900 if task == "walk" else 400,
+            rider=rider,
         )
 
     return _thunk
 
 
-def _walk_distance(model, cmd_vx: float, episodes: int = 4) -> float:
+def _walk_distance(model, cmd_vx: float, episodes: int = 4, rider: bool = True) -> float:
     dists = []
     for seed in range(episodes):
-        env = CrxHexapodSkillEnv(task="walk", cmd_vx=cmd_vx, max_episode_steps=900)
+        env = CrxHexapodSkillEnv(task="walk", cmd_vx=cmd_vx, max_episode_steps=900, rider=rider)
         obs, info = env.reset(seed=seed)
         done = False
         while not done:
@@ -61,10 +64,11 @@ def train_task(
     cmd_vx: float = 0.30,
     recover_tilt_deg: float = 50.0,
     seed: int = 0,
+    rider: bool = True,
 ) -> Path:
     POLICY_DIR.mkdir(parents=True, exist_ok=True)
     env = make_vec_env(
-        make_env(task, cmd_vx, recover_tilt_deg),
+        make_env(task, cmd_vx, recover_tilt_deg, rider=rider),
         n_envs=n_envs,
         seed=seed,
         vec_env_cls=DummyVecEnv,
@@ -73,7 +77,7 @@ def train_task(
     # Hold/stand-up priors already work; keep exploration small so PPO does not
     # kick the robot over. Recover/walk need larger residuals.
     log_std = -2.5 if task in ("crouch", "stand", "standup") else (-1.8 if task == "walk" else -0.5)
-    out = policy_path(task)
+    out = policy_path(task, rider=rider)
     if out.is_file():
         model = PPO.load(str(out), env=env, device="cpu")
         print(f"resuming {out}")
@@ -95,14 +99,14 @@ def train_task(
     # Walk training can collapse late. Keep the checkpoint that travels farthest.
     if task == "walk":
         best_dist = -1e9
-        best_path = POLICY_DIR / "walk_ppo_best.zip"
+        best_path = POLICY_DIR / ("walk_norider_ppo_best.zip" if not rider else "walk_ppo_best.zip")
         chunk = 50_000
         trained = 0
         while trained < int(steps):
             n = min(chunk, int(steps) - trained)
             model.learn(total_timesteps=n, progress_bar=False, reset_num_timesteps=False)
             trained += n
-            dist = _walk_distance(model, cmd_vx)
+            dist = _walk_distance(model, cmd_vx, rider=rider)
             print(f"walk checkpoint {trained}: mean distance {dist:.3f}")
             if dist > best_dist:
                 best_dist = dist
@@ -118,8 +122,10 @@ def train_task(
         "cmd_vx": cmd_vx,
         "recover_tilt_deg": recover_tilt_deg,
         "n_envs": n_envs,
+        "rider": rider,
     }
-    (POLICY_DIR / f"{task}_ppo.json").write_text(json.dumps(meta, indent=2))
+    meta_name = "walk_norider_ppo.json" if task == "walk" and not rider else f"{task}_ppo.json"
+    (POLICY_DIR / meta_name).write_text(json.dumps(meta, indent=2))
     env.close()
     print(f"saved {out}")
     return out
@@ -133,6 +139,7 @@ def main() -> int:
     p.add_argument("--cmd-vx", type=float, default=0.30)
     p.add_argument("--recover-tilt-deg", type=float, default=50.0)
     p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--no-rider", action="store_true", help="train walk without the rider body")
     args = p.parse_args()
 
     tasks = list(TASKS) if args.task == "all" else [args.task]
@@ -149,6 +156,7 @@ def main() -> int:
             cmd_vx=args.cmd_vx,
             recover_tilt_deg=args.recover_tilt_deg,
             seed=args.seed,
+            rider=not args.no_rider,
         )
     return 0
 

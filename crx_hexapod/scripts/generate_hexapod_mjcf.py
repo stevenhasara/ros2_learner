@@ -215,7 +215,7 @@ def excludes(prefix: str) -> str:
     <exclude body1="{p}J2_link" body2="{p}J4_link"/>"""
 
 
-def build_xml() -> str:
+def build_xml(include_rider: bool = True) -> str:
     mounts = mount_xy()
     hx = 0.5 * PLATFORM_LENGTH
     hy = 0.5 * PLATFORM_WIDTH
@@ -261,10 +261,13 @@ def build_xml() -> str:
     # Rider is a top-level free body, so its qpos follows the platform and leg joints.
     stand_rider = f"0 0 {STAND_HEIGHT + hz:.6g} 1 0 0 0"
     crouch_rider = f"0 0 {CROUCH_HEIGHT + hz:.6g} 1 0 0 0"
-    qpos = f"0 0 {STAND_HEIGHT} 1 0 0 0 {qpos_joints} {stand_rider}"
+    qpos = f"0 0 {STAND_HEIGHT} 1 0 0 0 {qpos_joints}"
     crouch_pose = " ".join(f"{v:.6g}" for v in CROUCH_JOINTS)
     crouch_joints = " ".join(crouch_pose for _ in LEG_NAMES)
-    crouch_qpos = f"0 0 {CROUCH_HEIGHT} 1 0 0 0 {crouch_joints} {crouch_rider}"
+    crouch_qpos = f"0 0 {CROUCH_HEIGHT} 1 0 0 0 {crouch_joints}"
+    if include_rider:
+        qpos = f"{qpos} {stand_rider}"
+        crouch_qpos = f"{crouch_qpos} {crouch_rider}"
 
     sensors = "\n".join(
         f'    <touch name="{n}_foot_touch" site="{n}_foot_site"/>' for n in LEG_NAMES
@@ -275,7 +278,7 @@ def build_xml() -> str:
   Do not hand-edit; regenerate instead.
 
   Platform: {PLATFORM_LENGTH} m x {PLATFORM_WIDTH} m x {PLATFORM_THICKNESS} m, {PLATFORM_MASS:.1f} kg aluminum
-  Rider: Steven's mesh in a slight squat, separate {RIDER_MASS:.0f} kg physics body, feet not fixed
+  Rider: {"Steven's mesh in a slight squat, separate " + f"{RIDER_MASS:.0f}" + " kg physics body, feet not fixed" if include_rider else "none"}
   Outward stand: J1=0, arms splayed away from the platform center
   Foot: post {FOOT_POST_LENGTH} m, sphere radius {FOOT_RADIUS} m (half-sphere intent)
   Arm source: MuJoCo Menagerie fanuc_crx5ia (Apache-2.0) / FANUC fanuc_description
@@ -345,13 +348,13 @@ def build_xml() -> str:
     <material class="crx5ia" name="charcoal" rgba="0.278 0.278 0.278 1"/>
     <material class="crx5ia" name="black" rgba="0.102 0.102 0.102 1"/>
     <material class="crx5ia" name="red" rgba="1 0 0 1"/>
-    <texture type="2d" name="rider_albedo" file="rider_albedo.png"/>
+    {"" if not include_rider else '''<texture type="2d" name="rider_albedo" file="rider_albedo.png"/>
     <material name="rider_skin" texture="rider_albedo" specular="0.2" shininess="0.1"/>
     <material name="rider_domino" rgba="0.20 0.42 0.72 0"/>
     <material name="santa_red" rgba="0.75 0.05 0.08 1"/>
     <material name="santa_white" rgba="0.95 0.95 0.95 1"/>
-    <mesh name="rider" file="rider_surf.obj" scale="{RIDER_SCALE:.6f} {RIDER_SCALE:.6f} {RIDER_SCALE:.6f}"/>
-    <mesh name="santa_hat" file="santa_hat.obj"/>
+    <mesh name="rider" file="rider_surf.obj" scale="''' + f"{RIDER_SCALE:.6f} {RIDER_SCALE:.6f} {RIDER_SCALE:.6f}" + '''"/>
+    <mesh name="santa_hat" file="santa_hat.obj"/>'''}
 
 {mesh_assets}
 {coll_assets}
@@ -372,7 +375,7 @@ def build_xml() -> str:
 {"".join(legs_xml)}
     </body>
 
-    <!-- Visible mesh follows a separate free physics body. Feet are not welded. -->
+    {"" if not include_rider else f'''<!-- Visible mesh follows a separate free physics body. Feet are not welded. -->
     <body name="rider" pos="0 0 {STAND_HEIGHT + hz}">
       <freejoint name="rider_free"/>
       <inertial pos="0 0 {rider_com_z:.4f}" mass="{RIDER_MASS}"
@@ -389,7 +392,7 @@ def build_xml() -> str:
         pos="0 {RIDER_HAT_Y:.4f} {hat_z:.4f}" size="0.12 0.016" material="santa_white"/>
       <geom name="santa_pom" class="rider_visual" type="sphere"
         pos="0 {RIDER_HAT_Y:.4f} {hat_z + 0.23:.4f}" size="0.032" material="santa_white"/>
-    </body>
+    </body>'''}
   </worldbody>
 
   <contact>
@@ -413,10 +416,14 @@ def build_xml() -> str:
 
 
 def main() -> None:
-    out = Path(__file__).resolve().parents[1] / "crx_hexapod" / "assets" / "hexapod.xml"
-    out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(build_xml())
-    print(f"Wrote {out}")
+    assets = Path(__file__).resolve().parents[1] / "crx_hexapod" / "assets"
+    assets.mkdir(parents=True, exist_ok=True)
+    rider_out = assets / "hexapod.xml"
+    rider_out.write_text(build_xml(include_rider=True))
+    print(f"Wrote {rider_out}")
+    norider_out = assets / "hexapod_norider.xml"
+    norider_out.write_text(build_xml(include_rider=False))
+    print(f"Wrote {norider_out}")
 
 
 if __name__ == "__main__":

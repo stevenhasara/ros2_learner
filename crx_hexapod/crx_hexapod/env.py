@@ -12,6 +12,7 @@ from gymnasium import spaces
 
 ASSETS_DIR = Path(__file__).resolve().parent / "assets"
 DEFAULT_MODEL = ASSETS_DIR / "hexapod.xml"
+NORIDER_MODEL = ASSETS_DIR / "hexapod_norider.xml"
 
 LEG_NAMES = ("fl", "fr", "bl", "br", "ml", "mr")
 JOINT_SUFFIXES = ("J1", "J2", "J3", "J4", "J5", "J6")
@@ -45,13 +46,18 @@ class CrxHexapodEnv(gym.Env):
         render_mode: str | None = None,
         frame_skip: int = 10,
         max_episode_steps: int = 1000,
+        rider: bool = True,
     ) -> None:
         super().__init__()
         self.render_mode = render_mode
         self.frame_skip = int(frame_skip)
         self.max_episode_steps = int(max_episode_steps)
+        self.rider = bool(rider)
 
-        path = Path(model_path) if model_path else DEFAULT_MODEL
+        if model_path:
+            path = Path(model_path)
+        else:
+            path = DEFAULT_MODEL if self.rider else NORIDER_MODEL
         if not path.is_file():
             raise FileNotFoundError(f"MJCF not found: {path}")
 
