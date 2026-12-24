@@ -43,7 +43,11 @@ def make_env(task: str, cmd_vx: float, recover_tilt_deg: float, rider: bool = Tr
 
 
 def _walk_score(model, cmd_vx: float, episodes: int = 6, rider: bool = True) -> tuple[int, float]:
-    """Stay-up count first, then mean forward distance."""
+    """Stay-up count first, then mean forward distance.
+
+    With the rider, a trial counts only if the platform stays up and the rider
+    stays on the deck and upright.
+    """
     stayed = 0
     dists = []
     for seed in range(episodes):
@@ -51,12 +55,24 @@ def _walk_score(model, cmd_vx: float, episodes: int = 6, rider: bool = True) -> 
         obs, info = env.reset(seed=seed)
         done = False
         min_z = 9.0
+        min_rider_up = 9.0
+        rider_left = False
         while not done:
             action, _ = model.predict(obs, deterministic=True)
             obs, _, term, trunc, info = env.step(action)
             min_z = min(min_z, float(info["platform_height"]))
+            if rider:
+                state = env._rider_deck_state()
+                min_rider_up = min(min_rider_up, float(state["upright"]))
+                if state["on_deck"] < 0.5:
+                    rider_left = True
             done = bool(term or trunc)
-        if min_z >= 0.95 and float(info["platform_height"]) >= 0.95:
+        rider_ok = (not rider) or (
+            (not rider_left)
+            and float(env._rider_deck_state()["on_deck"]) > 0.5
+            and min_rider_up >= 0.45
+        )
+        if min_z >= 0.95 and float(info["platform_height"]) >= 0.95 and rider_ok:
             stayed += 1
         dists.append(float(info["forward"]))
         env.close()
@@ -90,9 +106,15 @@ def train_task(
     # kick the robot over. Recover/walk need larger residuals.
     log_std = -2.5 if task in ("crouch", "stand", "standup") else (-1.8 if task == "walk" else -0.5)
     out = policy_path(task, rider=rider)
-    if out.is_file():
-        model = PPO.load(str(out), env=env, device="cpu")
-        print(f"resuming {out}")
+    resume = out
+    # Rider walk starts from the stay-up no-rider policy when asked to.
+    if task == "walk" and rider and not out.is_file():
+        norider = policy_path("walk", rider=False)
+        if norider.is_file():
+            resume = norider
+    if resume.is_file():
+        model = PPO.load(str(resume), env=env, device="cpu")
+        print(f"resuming {resume}")
     else:
         model = PPO(
             "MlpPolicy",

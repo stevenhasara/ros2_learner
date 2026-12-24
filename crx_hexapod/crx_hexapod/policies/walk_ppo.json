@@ -1,7 +1,8 @@
 {
   "task": "walk",
-  "steps": 300000,
+  "steps": 800000,
   "cmd_vx": 0.35,
   "recover_tilt_deg": 50.0,
-  "n_envs": 4
+  "n_envs": 4,
+  "rider": true
 }
