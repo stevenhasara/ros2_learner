@@ -51,6 +51,8 @@ python -m crx_hexapod.eval_skills --task walk --no-rider --episodes 12 --cmd-vx 
 
 With Steven's posed mesh on the free physics body: crouch and stand-up 12/12. Walk mean forward distance is about 1.07 m, best 1.13 m, and the rider stayed on the deck in 12/12 trials. Every walk trial ended when the platform sank below 0.95 m. Recovery is 0/12 from 25° tips. The knees in the visible mesh are bent.
 
+With no rider and J5 and J6 locked, the walk stays above 0.95 m in 12/12 trials. Mean forward distance is 8.72 m and the best is 8.85 m. Every trial stayed up for the full 900 steps.
+
 Regenerate scene XML:
 
 ```bash

@@ -42,19 +42,31 @@ def make_env(task: str, cmd_vx: float, recover_tilt_deg: float, rider: bool = Tr
     return _thunk
 
 
-def _walk_distance(model, cmd_vx: float, episodes: int = 4, rider: bool = True) -> float:
+def _walk_score(model, cmd_vx: float, episodes: int = 6, rider: bool = True) -> tuple[int, float]:
+    """Stay-up count first, then mean forward distance."""
+    stayed = 0
     dists = []
     for seed in range(episodes):
         env = CrxHexapodSkillEnv(task="walk", cmd_vx=cmd_vx, max_episode_steps=900, rider=rider)
         obs, info = env.reset(seed=seed)
         done = False
+        min_z = 9.0
         while not done:
             action, _ = model.predict(obs, deterministic=True)
             obs, _, term, trunc, info = env.step(action)
+            min_z = min(min_z, float(info["platform_height"]))
             done = bool(term or trunc)
+        if min_z >= 0.95 and float(info["platform_height"]) >= 0.95:
+            stayed += 1
         dists.append(float(info["forward"]))
         env.close()
-    return float(sum(dists) / len(dists))
+    return stayed, float(sum(dists) / len(dists))
+
+
+def _walk_better(stay: int, dist: float, best_stay: int, best_dist: float) -> bool:
+    if stay != best_stay:
+        return stay > best_stay
+    return dist > best_dist
 
 
 def train_task(
@@ -96,20 +108,22 @@ def train_task(
             device="cpu",
             policy_kwargs={"net_arch": [256, 256], "log_std_init": log_std},
         )
-    # Walk training can collapse late. Keep the checkpoint that travels farthest.
+    # Keep the checkpoint that stays up more often, then the one that walks farther.
     if task == "walk":
-        best_dist = -1e9
+        best_stay, best_dist = _walk_score(model, cmd_vx, rider=rider)
+        print(f"walk start: stay-up {best_stay}/6 mean distance {best_dist:.3f}")
         best_path = POLICY_DIR / ("walk_norider_ppo_best.zip" if not rider else "walk_ppo_best.zip")
+        model.save(str(best_path))
         chunk = 50_000
         trained = 0
         while trained < int(steps):
             n = min(chunk, int(steps) - trained)
             model.learn(total_timesteps=n, progress_bar=False, reset_num_timesteps=False)
             trained += n
-            dist = _walk_distance(model, cmd_vx, rider=rider)
-            print(f"walk checkpoint {trained}: mean distance {dist:.3f}")
-            if dist > best_dist:
-                best_dist = dist
+            stay, dist = _walk_score(model, cmd_vx, rider=rider)
+            print(f"walk checkpoint {trained}: stay-up {stay}/6 mean distance {dist:.3f}")
+            if _walk_better(stay, dist, best_stay, best_dist):
+                best_stay, best_dist = stay, dist
                 model.save(str(best_path))
         if best_path.is_file():
             model = PPO.load(str(best_path), env=env, device="cpu")
