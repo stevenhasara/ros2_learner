@@ -23,6 +23,10 @@
         <joint armature="0.02" damping="2.0" frictionloss="0.02"/>
         <position kp="200" kv="8" forcerange="-40 40"/>
       </default>
+      <default class="wrist_lock">
+        <joint armature="0.02" damping="4.0" frictionloss="0.05"/>
+        <position kp="2000" kv="40" forcerange="-400 400"/>
+      </default>
       <default class="visual">
         <geom type="mesh" contype="0" conaffinity="0" group="2"/>
       </default>
@@ -567,38 +571,38 @@
     <position class="crx5ia" name="fl_J2" joint="fl_J2"/>
     <position class="crx5ia" name="fl_J3" joint="fl_J3"/>
     <position class="wrist" name="fl_J4" joint="fl_J4"/>
-    <position class="wrist" name="fl_J5" joint="fl_J5"/>
-    <position class="wrist" name="fl_J6" joint="fl_J6"/>
+    <position class="wrist_lock" name="fl_J5" joint="fl_J5"/>
+    <position class="wrist_lock" name="fl_J6" joint="fl_J6"/>
     <position class="crx5ia" name="fr_J1" joint="fr_J1"/>
     <position class="crx5ia" name="fr_J2" joint="fr_J2"/>
     <position class="crx5ia" name="fr_J3" joint="fr_J3"/>
     <position class="wrist" name="fr_J4" joint="fr_J4"/>
-    <position class="wrist" name="fr_J5" joint="fr_J5"/>
-    <position class="wrist" name="fr_J6" joint="fr_J6"/>
+    <position class="wrist_lock" name="fr_J5" joint="fr_J5"/>
+    <position class="wrist_lock" name="fr_J6" joint="fr_J6"/>
     <position class="crx5ia" name="bl_J1" joint="bl_J1"/>
     <position class="crx5ia" name="bl_J2" joint="bl_J2"/>
     <position class="crx5ia" name="bl_J3" joint="bl_J3"/>
     <position class="wrist" name="bl_J4" joint="bl_J4"/>
-    <position class="wrist" name="bl_J5" joint="bl_J5"/>
-    <position class="wrist" name="bl_J6" joint="bl_J6"/>
+    <position class="wrist_lock" name="bl_J5" joint="bl_J5"/>
+    <position class="wrist_lock" name="bl_J6" joint="bl_J6"/>
     <position class="crx5ia" name="br_J1" joint="br_J1"/>
     <position class="crx5ia" name="br_J2" joint="br_J2"/>
     <position class="crx5ia" name="br_J3" joint="br_J3"/>
     <position class="wrist" name="br_J4" joint="br_J4"/>
-    <position class="wrist" name="br_J5" joint="br_J5"/>
-    <position class="wrist" name="br_J6" joint="br_J6"/>
+    <position class="wrist_lock" name="br_J5" joint="br_J5"/>
+    <position class="wrist_lock" name="br_J6" joint="br_J6"/>
     <position class="crx5ia" name="ml_J1" joint="ml_J1"/>
     <position class="crx5ia" name="ml_J2" joint="ml_J2"/>
     <position class="crx5ia" name="ml_J3" joint="ml_J3"/>
     <position class="wrist" name="ml_J4" joint="ml_J4"/>
-    <position class="wrist" name="ml_J5" joint="ml_J5"/>
-    <position class="wrist" name="ml_J6" joint="ml_J6"/>
+    <position class="wrist_lock" name="ml_J5" joint="ml_J5"/>
+    <position class="wrist_lock" name="ml_J6" joint="ml_J6"/>
     <position class="crx5ia" name="mr_J1" joint="mr_J1"/>
     <position class="crx5ia" name="mr_J2" joint="mr_J2"/>
     <position class="crx5ia" name="mr_J3" joint="mr_J3"/>
     <position class="wrist" name="mr_J4" joint="mr_J4"/>
-    <position class="wrist" name="mr_J5" joint="mr_J5"/>
-    <position class="wrist" name="mr_J6" joint="mr_J6"/>
+    <position class="wrist_lock" name="mr_J5" joint="mr_J5"/>
+    <position class="wrist_lock" name="mr_J6" joint="mr_J6"/>
   </actuator>
 
   <sensor>

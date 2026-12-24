@@ -100,9 +100,7 @@ def evaluate(
     recover_tilt_deg: float = 25.0,
     rider: bool = True,
 ) -> dict:
-    # The rider walk policy also runs with no rider, and it walked farther
-    # than the no-rider retrain. Use it for the no-rider evaluation.
-    model = load_policy(task, rider=True) if use_policy else None
+    model = load_policy(task, rider=rider) if use_policy else None
     env = CrxHexapodSkillEnv(
         task=task,
         cmd_vx=cmd_vx,

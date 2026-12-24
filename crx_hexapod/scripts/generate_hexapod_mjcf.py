@@ -203,8 +203,8 @@ def actuators(prefix: str) -> str:
     <position class="crx5ia" name="{p}J2" joint="{p}J2"/>
     <position class="crx5ia" name="{p}J3" joint="{p}J3"/>
     <position class="wrist" name="{p}J4" joint="{p}J4"/>
-    <position class="wrist" name="{p}J5" joint="{p}J5"/>
-    <position class="wrist" name="{p}J6" joint="{p}J6"/>"""
+    <position class="wrist_lock" name="{p}J5" joint="{p}J5"/>
+    <position class="wrist_lock" name="{p}J6" joint="{p}J6"/>"""
 
 
 def excludes(prefix: str) -> str:
@@ -297,6 +297,10 @@ def build_xml(include_rider: bool = True) -> str:
       <default class="wrist">
         <joint armature="0.02" damping="2.0" frictionloss="0.02"/>
         <position kp="200" kv="8" forcerange="-40 40"/>
+      </default>
+      <default class="wrist_lock">
+        <joint armature="0.02" damping="4.0" frictionloss="0.05"/>
+        <position kp="2000" kv="40" forcerange="-400 400"/>
       </default>
       <default class="visual">
         <geom type="mesh" contype="0" conaffinity="0" group="2"/>

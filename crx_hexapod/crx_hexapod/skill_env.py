@@ -159,6 +159,11 @@ class CrxHexapodSkillEnv(CrxHexapodEnv):
         ref = self._reference_ctrl()
         self._ref_ctrl = ref
         ctrl = ref + a * self.residual_scale
+        if self.task == "walk":
+            # J5 and J6 stay at the stand values. The walk policy cannot move them.
+            for i in range(len(LEG_NAMES)):
+                ctrl[i * 6 + 4] = 0.0
+                ctrl[i * 6 + 5] = 0.0
         lo = self._jnt_range[:, 0]
         hi = self._jnt_range[:, 1]
         return np.clip(ctrl, lo, hi)
