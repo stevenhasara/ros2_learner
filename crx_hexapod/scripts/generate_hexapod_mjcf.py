@@ -21,7 +21,8 @@ PLATFORM_MASS = PLATFORM_LENGTH * PLATFORM_WIDTH * PLATFORM_THICKNESS * PLATFORM
 # unrigged, so the knees are bent by deforming the vertices. Physics is a
 # separate free body: wide collision feet, 80 kg, lower CoM, centered on
 # the plate. A full-height CoM tips within a few centimeters of walking.
-# Feet are not welded.
+# Feet are not welded. The rider faces +Y. Foot length along Y is a little
+# shorter than the side stance, so a fore-aft tip is easier than a sideways tip.
 RIDER_MASS = 80.0  # kg
 RIDER_NATIVE_HEIGHT = 0.908514  # m, posed mesh height
 RIDER_HEIGHT = 1.75  # m, visible mesh
@@ -387,9 +388,9 @@ def build_xml(include_rider: bool = True) -> str:
       <geom name="rider_mesh" class="rider_visual" type="mesh" mesh="rider"
         quat="{RIDER_MESH_QUAT}" material="rider_skin"/>
       <geom name="rider_foot_left" class="rider_foot"
-        pos="{left_foot[0]:.4f} {left_foot[1]:.4f} {left_foot[2]:.4f}" size="0.09 0.16 0.022"/>
+        pos="{left_foot[0]:.4f} {left_foot[1]:.4f} {left_foot[2]:.4f}" size="0.09 0.13 0.022"/>
       <geom name="rider_foot_right" class="rider_foot"
-        pos="{right_foot[0]:.4f} {right_foot[1]:.4f} {right_foot[2]:.4f}" size="0.09 0.16 0.022"/>
+        pos="{right_foot[0]:.4f} {right_foot[1]:.4f} {right_foot[2]:.4f}" size="0.09 0.13 0.022"/>
       <geom name="santa_hat" class="rider_visual" type="mesh" mesh="santa_hat"
         pos="{RIDER_HAT_POS[0]:.4f} {RIDER_HAT_POS[1]:.4f} {RIDER_HAT_POS[2]:.4f}" material="santa_red"/>
       <geom name="santa_brim" class="rider_visual" type="cylinder"

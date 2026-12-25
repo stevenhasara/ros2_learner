@@ -35,7 +35,7 @@ def make_env(task: str, cmd_vx: float, recover_tilt_deg: float, rider: bool = Tr
             task=task,
             cmd_vx=cmd_vx,
             recover_tilt_deg=recover_tilt_deg,
-            max_episode_steps=900 if task == "walk" else 400,
+            max_episode_steps=(500 if rider else 900) if task == "walk" else 400,
             rider=rider,
         )
 
@@ -51,7 +51,12 @@ def _walk_score(model, cmd_vx: float, episodes: int = 6, rider: bool = True) -> 
     stayed = 0
     dists = []
     for seed in range(episodes):
-        env = CrxHexapodSkillEnv(task="walk", cmd_vx=cmd_vx, max_episode_steps=900, rider=rider)
+        env = CrxHexapodSkillEnv(
+            task="walk",
+            cmd_vx=cmd_vx,
+            max_episode_steps=500 if rider else 900,
+            rider=rider,
+        )
         obs, info = env.reset(seed=seed)
         done = False
         min_z = 9.0

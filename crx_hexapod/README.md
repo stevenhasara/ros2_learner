@@ -51,7 +51,7 @@ python -m crx_hexapod.eval_skills --task walk --no-rider --episodes 12 --cmd-vx 
 
 With Steven's approved surfer mesh on the free physics body: crouch and stand-up 12/12. Recovery is 0/12 from 25° tips. The mesh is a slight squat, with the knees bent and the arms out. The Santa hat sits lower on the new head.
 
-With the rider and J5 and J6 locked, the walk mean forward distance is 4.05 m and the best is 5.84 m. The platform stayed above 0.95 m in 11/12 trials. Seven trials stayed up for the full 900 steps with the rider upright. Four trials ended when the rider tipped, and one ended when the platform pitched and sank below 0.95 m. The rider ended on the deck in 11/12 trials.
+The rider faces +Y. Each collision foot half-length along that front-to-back axis is 0.13 m. Sideways foot size is 0.09 m. The rider walk uses a 10-second trial. With the rider and J5 and J6 locked, after 4 million training steps from the morning policy, the 12-trial mean forward distance is 0.98 m and the best is 1.13 m. The rider stayed on in 12/12 trials. Every trial ended when the platform sank below 0.95 m. Mean absolute action is 0.93. A checkpoint at 1.7 million steps stayed above 0.95 m in 9/12 trials and averaged 0.86 m, and the rider fell in 2/12. The morning policy on these short feet tipped the rider in 12/12 trials and averaged 0.59 m.
 
 With no rider and J5 and J6 locked, the walk stays above 0.95 m in 12/12 trials. Mean forward distance is 8.72 m and the best is 8.85 m. Every trial stayed up for the full 900 steps.
 

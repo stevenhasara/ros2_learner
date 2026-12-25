@@ -554,9 +554,9 @@
       <geom name="rider_mesh" class="rider_visual" type="mesh" mesh="rider"
         quat="0.70710678 0.70710678 0 0" material="rider_skin"/>
       <geom name="rider_foot_left" class="rider_foot"
-        pos="-0.1600 0.0000 0.0220" size="0.09 0.16 0.022"/>
+        pos="-0.1600 0.0000 0.0220" size="0.09 0.13 0.022"/>
       <geom name="rider_foot_right" class="rider_foot"
-        pos="0.1600 0.0000 0.0220" size="0.09 0.16 0.022"/>
+        pos="0.1600 0.0000 0.0220" size="0.09 0.13 0.022"/>
       <geom name="santa_hat" class="rider_visual" type="mesh" mesh="santa_hat"
         pos="0.0000 -0.0091 1.6700" material="santa_red"/>
       <geom name="santa_brim" class="rider_visual" type="cylinder"
