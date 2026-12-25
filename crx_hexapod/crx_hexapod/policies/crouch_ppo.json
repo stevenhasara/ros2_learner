@@ -1,0 +1,7 @@
+{
+  "task": "crouch",
+  "steps": 20000,
+  "cmd_vx": 0.3,
+  "recover_tilt_deg": 50.0,
+  "n_envs": 4
+}
